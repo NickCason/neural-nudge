@@ -359,6 +359,10 @@ export class Scene {
     });
     this.plain.learn(f, a, b, this.none);
   }
+  /** A dot is still on its way back from the card. */
+  get waiting() {
+    return this.pulse.waiting;
+  }
   alive(now: number) {
     return !this.gl.isContextLost() && this.pulse.beats(now);
   }

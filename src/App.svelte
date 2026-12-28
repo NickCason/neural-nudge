@@ -1,38 +1,98 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, untrack } from 'svelte';
+  import About from './About.svelte';
   import { ACROSS, LEARN, LETTERS, TEST } from './data/sheet';
   import { Pictures } from './net/pictures';
   import { Book } from './net/lesson';
   import type { Part } from './story/poses';
   import { AT, DIALS } from './story/table';
+  import { Ears } from './story/sound';
   import { CARDS, story, ui } from './story/story.svelte';
   import { NAMES, words } from './words';
 
-  let canvas: HTMLCanvasElement;
+  let canvas = $state<HTMLCanvasElement>();
+  /** Each try gets a canvas of its own: one that has lost its card never gets another. */
+  let tries = $state(0);
+  let about = $state(false);
   const num = (n: number) => n.toLocaleString('en-US');
   const two = (v: number) => (Math.abs(v) < 0.005 ? '0.00' : v.toFixed(2).replace('-', '−'));
 
-  /** The part of the screen the words leave free. */
+  /** The part of the screen the words leave free. The numbers are those of app.css. */
   const part = (w: number, h: number, chapter: number): Part => {
     if (w < h) {
-      const [top, foot] = [chapter < 2 ? 178 : 198, chapter === 1 ? 238 : 134];
-      return [0.05, top / h, 0.95, 1 - foot / h];
+      const k = w > 600 ? 1.22 : 1;
+      const [top, foot] = [chapter < AT.plate ? 172 : 190, chapter === AT.three ? 236 : chapter === AT.writer ? 176 : 132];
+      return [0.05, (top * k) / h, 0.95, 1 - (foot * k) / h];
     }
-    const column = Math.max(300, Math.min(660, w * 0.27)) + Math.max(16, w * 0.026);
+    const low = h < 560;
+    const column = (low ? Math.max(270, Math.min(330, w * 0.36)) : Math.max(300, Math.min(660, w * 0.27))) + Math.max(16, w * 0.026);
+    if (low && chapter < AT.plain) return [(column + w * 0.02) / w, 0.05, 0.93, chapter === AT.writer ? 0.82 : 0.95];
     if (chapter === AT.deep) return [0.015, 0.045, 0.985, 0.9];
     if (chapter === AT.plain) return [-0.04, 0.2, 1.04, 0.93];
     return [(column + w * 0.02) / w, 0.05, 0.97, chapter === AT.writer ? 0.8 : 0.91];
   };
 
+  /* Sound: made when somebody touches the page for the first time, because no browser lets it sound before that. */
+  let sound = $state(true);
+  try {
+    sound = localStorage.getItem('nn-sound') !== 'off';
+  } catch {
+    // no storage: it is on
+  }
+  let ac: AudioContext | null = null;
+  let ears: Ears | null = null;
+  function hear() {
+    if (!ac) {
+      try {
+        const n = navigator as Navigator & { audioSession?: { type: string } };
+        if (n.audioSession) n.audioSession.type = 'ambient'; // leaves other music alone and keeps quiet when the phone is silent
+        ac = new AudioContext({ latencyHint: 'interactive' });
+        ears = new Ears(ac);
+        ears.mute(!sound);
+      } catch {
+        return;
+      }
+    }
+    if (ac.state === 'suspended' && !document.hidden) void ac.resume();
+  }
+  function loud(yes: boolean) {
+    sound = yes;
+    try {
+      localStorage.setItem('nn-sound', yes ? 'on' : 'off');
+    } catch {
+      // then it is forgotten
+    }
+    hear();
+    ears?.mute(!yes);
+  }
+
+  const wanted = () => DIALS.indexOf(+location.hash.slice(1).replace(/\D/g, ''));
+  async function open(on: HTMLCanvasElement, n: number) {
+    await Promise.race([document.fonts.load('600 40px "Recursive Variable"'), new Promise((r) => setTimeout(r, 1500))]);
+    await new Promise((r) => requestAnimationFrame(() => setTimeout(r, n * 250))); // the words first: asking for the card can take seconds
+    if (on !== canvas) return;
+    try {
+      story.attach(on, n, part);
+      if (n === 0 && wanted() > 0) story.go(wanted());
+    } catch (e) {
+      console.warn(e);
+      again();
+    }
+  }
+  function again() {
+    story.detach();
+    if (tries < 3) tries++;
+    else ui.failed = true;
+  }
+  $effect(() => {
+    if (canvas) void open(canvas, untrack(() => tries));
+  });
   onMount(() => {
-    const wanted = () => DIALS.indexOf(+location.hash.slice(1).replace(/\D/g, ''));
-    const chapter = wanted();
-    (async () => {
-      await Promise.race([document.fonts.load('600 40px "Recursive Variable"'), new Promise((r) => setTimeout(r, 1500))]);
-      await new Promise((r) => requestAnimationFrame(() => setTimeout(r))); // the words first: asking for the card can take seconds
-      story.mount(canvas, part);
-      fetch(`${import.meta.env.BASE_URL}data/alice.txt`).then((r) => r.text()).then((t) => story.lend(Book.of(t)));
-      if (chapter > 0) story.go(chapter);
+    story.lost = again;
+    story.heard = (what, much, more) => ears?.hear(what, much, more);
+    for (const e of ['pointerdown', 'pointerup', 'keydown']) addEventListener(e, hear, true);
+    document.addEventListener('visibilitychange', () => (document.hidden ? void ac?.suspend() : ac && hear()));
+    void (async () => {
       const img = new Image();
       img.src = `${import.meta.env.BASE_URL}data/digits.webp`;
       await img.decode();
@@ -41,6 +101,7 @@
       const x = c.getContext('2d', { willReadFrequently: true })!;
       x.drawImage(img, 0, 0);
       story.give(Pictures.cut(x.getImageData(0, 0, c.width, c.height).data, c.width, LEARN + TEST + LETTERS, ACROSS));
+      story.lend(Book.of(await (await fetch(`${import.meta.env.BASE_URL}data/alice.txt`)).text()));
     })();
     const onhash = () => {
       if (wanted() >= 0) story.go(wanted());
@@ -62,21 +123,31 @@
     if (on && !e.repeat) story.press();
     if (!on) story.let();
   };
+  const says = $derived(ui.mine && (ui.at === AT.ten || ui.at === AT.deep) && ui.seen[ui.at] > 0);
   const score = $derived(
+    says ? (ui.says < 0 ? 'It says nothing' : `It says ${ui.says}`) :
     ui.at >= AT.plate && ui.at <= AT.writer && (ui.seen[ui.at] || (ui.at === AT.plate && ui.painted)) ? `${ui.right[ui.at]} of 100 right` : '',
   );
-  const told = $derived(ui.at === 1 ? (ui.seen[1] ? `${ui.seen[1]} ${ui.seen[1] === 1 ? 'nudge' : 'nudges'}` : '') : ui.seen[ui.at] ? `after ${num(ui.seen[ui.at])} ${ui.at === AT.writer ? 'letter' : 'picture'}${ui.seen[ui.at] === 1 ? '' : 's'}` : '');
+  const told = $derived(says ? (ui.says < 0 ? '' : `with ${Math.round(ui.sure * 100)} % light`) : ui.at === 1 ? (ui.seen[1] ? `${ui.seen[1]} ${ui.seen[1] === 1 ? 'nudge' : 'nudges'}` : '') : ui.seen[ui.at] ? `after ${num(ui.seen[ui.at])} ${ui.at === AT.writer ? 'letter' : 'picture'}${ui.seen[ui.at] === 1 ? '' : 's'}` : '');
 </script>
 
-<canvas bind:this={canvas} aria-hidden="true"></canvas>
+{#key tries}<canvas bind:this={canvas} aria-hidden="true"></canvas>{/key}
 
 <div class="shade" class:on={ui.live && ui.at >= AT.writer} class:full={ui.down}></div>
 
+<!-- the same dials for the keyboard and for those who do not see the scene -->
+{#if ui.live && !ui.moving && ui.at <= AT.three}
+  {#each ui.grips as [x, y, r], i}
+    <input class="grip" type="range" min="-1" max="1" step="0.01" value={ui.turned[i]} aria-label={ui.at === AT.one ? 'The dial' : `Dial ${i + 1} of 3`} aria-valuetext={`${two(ui.turned[i])}; the lamp is at ${two(ui.out)}, it should be at ${two(ui.at === AT.one ? 0.48 : CARDS[ui.card].wish)}`} style={`left:${x}px;top:${y}px;width:${2 * r}px;height:${2 * r}px`} oninput={(e) => story.turn(i, +e.currentTarget.value)} />
+  {/each}
+{/if}
+
 <main class:deep={ui.at === AT.deep} class:plain={ui.at === AT.plain}>
+  <div class="col">
   <div class="say">
     <h1><b>{num(ui.dials)}</b> {ui.dials === 1 ? 'dial' : 'dials'}</h1>
     <p class="line" aria-live="polite">{words()}</p>
-    {#if score || told}<p class="score"><b>{score}</b>{#if score && told}{' '}{/if}<span>{told}</span></p>{/if}
+    {#if ui.at > AT.one && ui.at < AT.plain}<p class="score" aria-live={says ? 'polite' : 'off'}><b>{score}</b>{#if score && told}{' '}{/if}<span>{told}</span></p>{/if}
   </div>
 
   <div class="do">
@@ -113,19 +184,33 @@
         </span>
       {/if}
       {#if ui.at === AT.plain && !ui.moving}
-        {#if ui.down}<button class="next now" onclick={() => story.surface()} disabled={ui.flying}>Back up</button>{/if}
+        {#if ui.down}<button class="next" class:now={!ui.spot?.home} onclick={() => story.surface()} disabled={ui.flying}>Back up</button>{/if}
+        {#if ui.spot?.home}<button class="next now" onclick={() => (about = true)}>What engineers call it</button>{/if}
         {#if !ui.spot?.home}<button class="next" class:now={!ui.down} onclick={() => story.home()} disabled={ui.flying}>My first dial</button>{/if}
       {/if}
       {#if ui.at < DIALS.length - 1}
-        <button class="next" class:now={ui.done[ui.at]} onclick={() => go(ui.at + 1)}>{ui.at === AT.writer ? '175 billion dials' : `${num(DIALS[ui.at + 1])} dials`}</button>
+        <button class="next" class:now={ui.done[ui.at]} onclick={() => go(ui.at + 1)}>{#if ui.at === AT.writer}175 billion<span class="unseen"> dials</span>{:else}{num(DIALS[ui.at + 1])} dials{/if}</button>
       {/if}
-      {#if ui.seen[ui.at] || (ui.at === 2 && ui.painted)}<button class="again" onclick={() => story.forget()} aria-label="Start over"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M5.2 8.2A8 8 0 1 1 4 12.6M5 3.6v5h5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /></svg><span>start over</span></button>{/if}
+      <!-- always there, so that nothing moves under a finger when it is needed -->
+      {#if ui.at > AT.one && ui.at < AT.plain}<button class="again" disabled={!((ui.seen[ui.at] > 0) || (ui.at === AT.plate && ui.painted) || (ui.at === AT.three && (ui.turned[1] || ui.turned[2])))} onclick={() => story.forget()} aria-label="Start over"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M5.2 8.2A8 8 0 1 1 4 12.6M5 3.6v5h5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /></svg><span>start over</span></button>{/if}
     </div>
+  </div>
   </div>
 
   {#if ui.at === AT.writer && !ui.moving}
     <p class="strip" aria-hidden="true"><span>{ui.text.slice(0, -8)}</span><b>{ui.text.slice(-8)}</b>{#if ui.next}<i>{ui.next === ' ' ? '␣' : ui.next}</i>{:else}<i class="bar"></i>{/if}</p>
   {/if}
+
+  {#if (ui.at === AT.ten || ui.at === AT.deep) && !ui.moving && ui.ready}
+    <div class="offhand" role="group" aria-label="Show it a picture without drawing one">
+      {#each Array(10) as _, d}<button onclick={() => story.sample(d)}>{d}</button>{/each}<button onclick={() => story.letter()}>a letter</button>
+    </div>
+  {/if}
+
+  <div class="tools">
+    <button onclick={() => loud(!sound)} aria-pressed={sound} aria-label="Sound"><svg viewBox="0 0 24 24" width="25" height="25" aria-hidden="true"><path d="M4 9.4v5.2h3.4L12 18.6V5.4L7.4 9.4z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" />{#if sound}<path d="M15.2 9.3a4 4 0 0 1 0 5.4M17.8 6.8a7.6 7.6 0 0 1 0 10.4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />{:else}<path d="M15.6 9.6l4.8 4.8M20.4 9.6l-4.8 4.8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />{/if}</svg></button>
+    <button onclick={() => (about = true)} aria-label="What engineers call it, and where it comes from"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><circle cx="12" cy="12" r="9.2" fill="none" stroke="currentColor" stroke-width="1.8" /><path d="M12 11v5.4" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" /><circle cx="12" cy="7.6" r="1.25" fill="currentColor" /></svg></button>
+  </div>
 
   <nav aria-label="How many dials">
     {#each DIALS as d, i}
@@ -133,3 +218,5 @@
     {/each}
   </nav>
 </main>
+
+<About bind:open={about} />
