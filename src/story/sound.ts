@@ -4,7 +4,7 @@
  * bright the beating between the two stops. A nudge is a click for every dial that turns, thousands of them are rain, and
  * the rain gets thinner as fewer lamps are wrong.
  */
-export type Heard = 'tick' | 'tune' | 'match' | 'turned' | 'rain' | 'letter' | 'pen' | 'wind' | 'sea';
+export type Heard = 'tick' | 'tune' | 'match' | 'turned' | 'rain' | 'letter' | 'pen' | 'wind' | 'sea' | 'dot' | 'pulled' | 'fell' | 'right' | 'wrong';
 
 const clamp = (v: number, a = 0, b = 1) => Math.max(a, Math.min(b, v));
 
@@ -71,6 +71,21 @@ export class Ears {
       o.connect(h).connect(this.out);
       o.start(at);
       o.stop(at + 0.06);
+    }
+  }
+  /** Struck glass: a tone, and two that do not quite fit it. */
+  private ring(at: number, pitch: number, loud: number, long: number) {
+    const { c } = this;
+    for (const [k, share, dies] of [[1, 1, 1], [2.76, 0.35, 0.45], [5.4, 0.12, 0.2]]) {
+      const o = c.createOscillator();
+      const g = c.createGain();
+      o.frequency.value = pitch * k;
+      g.gain.setValueAtTime(0, at);
+      g.gain.linearRampToValueAtTime(loud * share, at + 0.002);
+      g.gain.exponentialRampToValueAtTime(1e-4, at + long * dies);
+      o.connect(g).connect(this.out);
+      o.start(at);
+      o.stop(at + long * dies + 0.03);
     }
   }
   /** Something that goes on: noise in a loop, whose loudness and colour follow. */
@@ -168,6 +183,34 @@ export class Ears {
       this.grain(t, much ? 0.022 : 0.05 + 0.02 * Math.random(), much ? 1100 : 2100 + 700 * Math.random(), 0.02, much ? 120 : 260, 0.25);
     } else if (what === 'pen') {
       this.loop('pen', () => this.noise, clamp(much) * 0.05, 1500 + 1700 * clamp(much), much ? 0.03 : 0.05);
+    } else if (what === 'dot') {
+      this.grain(t, 0.12, 900 + 200 * Math.random(), 0.03, 300);
+    } else if (what === 'pulled') {
+      // a globe of glass that comes loose; the fewer are left (much: 1 to 0), the higher it rings
+      if (t - this.last < 0.03) return;
+      this.last = t;
+      const step = [0, 2, 4, 7, 9][Math.floor(Math.random() * 5)] + 12 * Math.floor((1 - much) * 1.99);
+      this.ring(t, 740 * 2 ** (step / 12), 0.05, 0.42);
+    } else if (what === 'fell') {
+      const o = c.createOscillator();
+      const g = c.createGain();
+      o.frequency.setValueAtTime(96, t);
+      o.frequency.exponentialRampToValueAtTime(38, t + 0.5);
+      g.gain.setValueAtTime(0.34, t);
+      g.gain.exponentialRampToValueAtTime(1e-4, t + 0.75);
+      o.connect(g).connect(this.out);
+      o.start(t);
+      o.stop(t + 0.8);
+      for (let i = 0; i < 22; i++) {
+        const at = t + 0.03 + 0.85 * (i / 22) ** 1.4 + 0.03 * Math.random();
+        if (i % 3) this.grain(at, 0.07 * (1 - i / 30), 2600 - 70 * i, 0.03, 0, Math.random() * 1.4 - 0.7);
+        else this.ring(at, 1500 - 45 * i, 0.03, 0.2);
+      }
+    } else if (what === 'right') {
+      this.ring(t, 784, 0.055, 0.5);
+      this.ring(t + 0.07, 1175, 0.04, 0.6);
+    } else if (what === 'wrong') {
+      this.ring(t, 233, 0.07, 0.35);
     } else if (what === 'wind') {
       this.loop('wind', () => this.noise, clamp(much) * 0.13, 130 + 900 * clamp(much) ** 1.5, 0.18);
     } else if (what === 'sea') {

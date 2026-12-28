@@ -18,4 +18,4 @@ target.replaceChildren();
 mount(App, { target });
 
 // For tests and for visits from other machines.
-if (import.meta.env.DEV || new URLSearchParams(location.search).has('diag')) void Promise.all([import('./story/story.svelte'), import('./view/shaders'), import('./view/gl')]).then(([{ story, ui }, shaders, { FULL }]) => Object.assign(window, { story, ui, shaders: { ...shaders, FULL, GROUND_FS: shaders.groundFs(false), CLOSE_FS: shaders.groundFs(true) } }));
+if (import.meta.env.DEV || new URLSearchParams(location.search).has('diag')) void Promise.all([import('./story/story.svelte'), import('./view/shaders'), import('./view/gl'), import('./games/play.svelte')]).then(([{ story, ui }, shaders, { FULL }, { play, games }]) => Object.assign(window, { story, ui, play, games, shaders: { ...shaders, FULL, GROUND_FS: shaders.groundFs(false), CLOSE_FS: shaders.groundFs(true) } }));

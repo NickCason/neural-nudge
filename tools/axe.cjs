@@ -5,7 +5,7 @@ const { AxeBuilder } = require('@axe-core/playwright');
 const base = process.argv[2] || 'http://127.0.0.1:5378/neural-nudge/';
 const DIALS = [1, 3, 785, 7850, 101770, 226725, 175000000000];
 (async () => {
-  const dog = setTimeout(() => { console.error('watchdog'); process.exit(2); }, 280000);
+  const dog = setTimeout(() => { console.error('watchdog'); process.exit(2); }, 400000);
   const b = await chromium.launch({ args: (process.env.GPU_ARGS || '--headless=new --no-sandbox').split(' ') });
   let bad = 0;
   const look = async (p, name) => {
@@ -26,6 +26,22 @@ const DIALS = [1, 3, 785, 7850, 101770, 226725, 175000000000];
       await p.waitForTimeout(500);
       await look(p, `${kind} ${d}`);
     }
+    for (const [name, d] of [['dots', 7850], ['pull', 101770], ['letters', 226725]]) {
+      await p.evaluate((x) => { location.hash = '#' + x; }, d);
+      await p.waitForTimeout(200);
+      await p.waitForFunction(() => !ui.moving, null, { timeout: 40000 });
+      await p.waitForTimeout(300);
+      await p.locator('.game').click();
+      await p.waitForFunction(() => play.on && !play.warming && !ui.flying && (play.on !== 'letters' || play.letters.phase === 'ask'), null, { timeout: 40000 });
+      if (name === 'dots') { await p.evaluate(() => games.dots.show()); await p.waitForFunction(() => play.dots.solved, null, { timeout: 9000 }); }
+      if (name === 'pull') await p.evaluate(() => games.pull.blind(20));
+      await look(p, `${kind}, playing ${name}`);
+      if (name === 'letters') { await p.evaluate(() => games.letters.guess(0)); await look(p, `${kind}, a letter guessed`); }
+      if (name === 'pull') { await p.evaluate(() => { while (!play.pull.over) games.pull.blind(1); }); await look(p, `${kind}, one lamp too many`); }
+    }
+    await p.evaluate(() => { location.hash = '#175000000000'; });
+    await p.waitForTimeout(200);
+    await p.waitForFunction(() => ui.at === 6 && !ui.moving && !ui.flying, null, { timeout: 40000 });
     await p.evaluate(() => story.home());
     await p.waitForTimeout(300);
     await p.waitForFunction(() => !ui.flying, null, { timeout: 40000 });

@@ -11,12 +11,12 @@ for (const [w, h, dpr] of process.env.SIZE ? [process.env.SIZE.split('x').map(Nu
   const p = await (await b.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: dpr })).newPage()
   await p.goto(base + '?diag=999'); await p.waitForFunction(() => window.ui && ui.live && ui.ready && ui.book, null, { timeout: 60000 })
   const measure = async (name) => {
-    const words = await p.evaluate(() => [...document.querySelectorAll('h1, h1 b, .line, .score b, .score span, .sum .t span, .sum .more, .sum b, .sum > i, .next, .nudge, .again, .brush button, .what, .strip b, nav span, .tools button')].filter((e) => { const s = getComputedStyle(e); return s.visibility !== 'hidden' && +s.opacity > 0.5 && !e.closest('.unseen') && s.clipPath === 'none' }).flatMap((e) => {
+    const words = await p.evaluate(() => [...document.querySelectorAll('h1, h1 b, .line, .page > span > span, .page b, .page .show, .own, .own span, .own b, .tell, .letters button, .game, .score b, .score span, .sum .t span, .sum .more, .sum b, .sum > i, .next, .nudge, .again, .brush button, .what, .strip b, nav span, .tools button')].filter((e) => { const s = getComputedStyle(e); return s.visibility !== 'hidden' && +s.opacity > 0.5 && !e.closest('.unseen') && s.clipPath === 'none' }).flatMap((e) => {
       const s = getComputedStyle(e), big = parseFloat(s.fontSize) * (+s.fontWeight >= 700 ? 1.286 : 1) >= 24, own = getComputedStyle(e).backgroundColor
       const solid = /rgb\((?!0, 0, 0, 0)/.test(own) && !/rgba/.test(own)
       return [...e.childNodes].filter((t) => t.nodeType === 3 && t.data.trim()).flatMap((t) => { const g = document.createRange(); g.selectNodeContents(t); return [...g.getClientRects()] }).map((r) => ({ k: e.className || e.tagName, x: r.x, y: r.y, w: r.width, h: r.height, c: s.color, big, solid, t: e.textContent.trim().slice(0, 28) }))
     }).filter((r) => !r.solid && r.w > 2 && r.h > 2 && r.x >= 0 && r.y >= 0 && r.y + r.h <= innerHeight && r.x + r.w <= innerWidth))
-    const style = await p.addStyleTag({ content: 'main, main *{color:transparent!important;text-shadow:none!important} main svg{opacity:0!important}' })
+    const style = await p.addStyleTag({ content: 'main, main *{color:transparent!important;text-shadow:none!important} main svg{opacity:0!important} .page i{box-shadow:none!important} .its::after{display:none!important}' })
     const png = (await p.screenshot()).toString('base64'); await style.evaluate((e) => e.remove())
     const got = await p.evaluate(async ([png, words, dpr]) => { const i = new Image(); i.src = 'data:image/png;base64,' + png; await i.decode(); const c = document.createElement('canvas'); c.width = i.width; c.height = i.height; const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(i, 0, 0); return words.map((r) => [...x.getImageData(r.x * dpr, r.y * dpr, Math.max(1, r.w * dpr), Math.max(1, r.h * dpr)).data]) }, [png, words, dpr])
     words.forEach((r, k) => {
@@ -33,6 +33,16 @@ for (const [w, h, dpr] of process.env.SIZE ? [process.env.SIZE.split('x').map(Nu
     if (d === 7850 || d === 101770) { await p.evaluate(() => story.sample(8)); await p.waitForTimeout(700) }
     await measure(String(d))
   }
+  for (const [name, d] of [['dots', 7850], ['pull', 101770], ['letters', 226725]]) {
+    await p.evaluate((x) => { location.hash = '#' + x }, d); await p.waitForTimeout(200); await p.waitForFunction(() => !ui.moving, null, { timeout: 40000 }); await p.waitForTimeout(400)
+    await p.locator('.game').click(); await p.waitForFunction(() => play.on && !play.warming && !ui.flying && (play.on !== 'letters' || play.letters.phase === 'ask'), null, { timeout: 40000 }); await p.waitForTimeout(600)
+    if (name === 'dots') { await p.evaluate(() => { games.dots.put(); games.dots.push(5, 4); games.dots.put(); games.dots.push(-6, -5) }); await p.waitForTimeout(400) }
+    if (name === 'pull') { await p.evaluate(() => games.pull.blind(20)); await p.waitForTimeout(900) }
+    await measure('playing ' + name)
+    if (name === 'letters') { await p.evaluate(() => games.letters.guess(4)); await p.waitForTimeout(400); await measure('a letter guessed'); await p.evaluate(async () => { while (play.letters.phase !== 'over') { await new Promise((r) => setTimeout(r, 40)); if (play.letters.phase === 'ask') games.letters.guess(games.letters.duel.answer) } }); await p.waitForTimeout(5000); await measure('it writes on') }
+    await p.locator('.game').click(); await p.waitForFunction(() => !play.on && !ui.flying, null, { timeout: 20000 })
+  }
+  await p.evaluate(() => { location.hash = '#175000000000' }); await p.waitForTimeout(200); await p.waitForFunction(() => ui.at === 6 && !ui.moving && !ui.flying, null, { timeout: 40000 }); await p.waitForTimeout(400)
   for (const [x, y] of [[0.6, 0.62], [0.4, 0.55]]) { await p.evaluate(([x, y]) => story.visit(innerWidth * x, innerHeight * y), [x, y]); await p.waitForTimeout(300); await p.waitForFunction(() => !ui.flying, null, { timeout: 40000 }); await p.waitForTimeout(300); await measure('down at a dial'); await p.evaluate(() => story.surface()); await p.waitForTimeout(300); await p.waitForFunction(() => !ui.flying, null, { timeout: 40000 }) }
   await p.evaluate(() => story.home()); await p.waitForTimeout(300); await p.waitForFunction(() => !ui.flying, null, { timeout: 40000 }); await p.waitForTimeout(300); await measure('home'); await p.close()
 }

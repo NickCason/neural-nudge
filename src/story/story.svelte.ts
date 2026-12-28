@@ -71,6 +71,39 @@ export const ui = $state({
   spot: null as { light: number; dial: number; out: number; home: boolean } | null,
 });
 
+/** A game that has the table to itself for a while; the walk waits until it is over. Places on the table as everywhere, `at` in CSS pixels. */
+export interface Game {
+  /** The table is free for it now. */
+  begin(): void;
+  /** A finger comes down on the table: true if the game takes it. Then where it goes, and that it is gone. */
+  down(x: number, z: number, at: [number, number]): boolean;
+  move(x: number, z: number): void;
+  up(): void;
+  /** What the pointer looks like there. */
+  shape(x: number, z: number, at: [number, number]): string;
+  /** Lets time pass; true if something is moving. */
+  step(dt: number, now: number): boolean;
+  /** How bright a lamp of the reader should be; its ring shows it. */
+  wish(d: number): number;
+  /** Rings round the ten lamps. */
+  readonly rings: boolean;
+  /** Nudge may be held. */
+  readonly may: boolean;
+  /** How quickly the light follows the hand. */
+  readonly quick?: number;
+  /** Nudge has been pressed. */
+  press?(): void;
+  /** Nobody is looking at the page any more. */
+  pause?(): void;
+  /** Where the picture lies, if not where the walk has it. */
+  readonly pad?: Pose['pad'] | null;
+  /** Last of all before the table is drawn. */
+  dress(): void;
+  /** Where one looks from, if not from where the walk does. */
+  view?(w: number, h: number, part: Part): Aim | null;
+  /** Puts everything back as it was. */
+  leave(): void;
+}
 const KIND: (Kind | null)[] = [null, null, 'plate', 'ten', 'deep', 'writer', null];
 /** How many a second it may get to when Nudge is held. */
 const FASTEST = [0, 9, 60, 900, 7000, 14000, 0];
@@ -82,36 +115,39 @@ const calm = () => typeof matchMedia !== 'undefined' && matchMedia('(prefers-red
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 const ease = (t: number) => (t <= 0 ? 0 : t >= 1 ? 1 : t < 0.5 ? 4 * t ** 3 : 1 - (2 - 2 * t) ** 3 / 2);
 type Two = [number, number];
+/** The part of the screen that the words leave free in a chapter, or in the game that is played there. */
+export type Layout = (w: number, h: number, chapter: number, game?: boolean) => Part;
 
 class Story {
   readonly reader = new Reader();
   readonly writer = new Writer();
   pictures: Pictures | null = null;
   book: Book | null = null;
-  private school = new School(() => new Worker(new URL('../net/teacher.ts', import.meta.url), { type: 'module' }));
+  readonly school = new School(() => new Worker(new URL('../net/teacher.ts', import.meta.url), { type: 'module' }));
 
   private scene: Scene | FlatScene | null = null;
   private canvas: HTMLCanvasElement | null = null;
   private poses: Pose[] = [];
   private view: Camera | null = null;
-  private pad: Pose['pad'] = [0, 0, 1, 0];
+  pad: Pose['pad'] = [0, 0, 1, 0];
   private size = { w: 1, h: 1 };
-  private tall: boolean | null = null;
-  private part: (w: number, h: number, chapter: number) => Part = () => [0, 0, 1, 1];
+  tall: boolean | null = null;
+  private part: Layout = () => [0, 0, 1, 1];
 
   /** Where one is on the way back: 0 is the single dial, 6 the plain. */
   private s = 0;
   private trip: { from: number; to: number; t: number; len: number } | null = null;
 
-  private shown = 0;
-  private pen = new Float32Array(INK * INK);
+  /** The picture that lies under the plates; its last figure is the digit on it. */
+  shown = 0;
+  readonly pen = new Float32Array(INK * INK);
   private ink = new Uint8Array(INK * INK);
   private restAt = 0;
-  private foreign = false;
+  foreign = false;
   private ring = 1;
   private spark = 0;
   /** The dials on the sheets are not yet where they should be. */
-  private dirty = true;
+  dirty = true;
 
   private beat: { t: number; len: number; told: boolean } | null = null;
   private beats = 0;
@@ -120,7 +156,9 @@ class Story {
   private testAt = 0;
   /** What a visitor in a hurry has skipped, the networks learn by themselves. */
   private homework: { c: number; upto: number }[] = [];
-  private lines = 0;
+  lines = 0;
+  /** The game that is on, if any. */
+  game: Game | null = null;
 
   /** Over the plain: which copy the camera counts from, where it is, and where it is going. */
   private origin: Two = [0, 0];
@@ -133,7 +171,7 @@ class Story {
   private factsAt = -1e9;
   private stale = true;
 
-  private drag: { kind: 'turn' | 'write' | 'paint'; id: number; dial: number; angle: number; x: number; z: number } | null = null;
+  private drag: { kind: 'turn' | 'write' | 'paint' | 'game'; id: number; dial: number; angle: number; x: number; z: number } | null = null;
   private tap: { id: number; x: number; y: number } | null = null;
   private going = false;
   private was = 0;
@@ -152,7 +190,7 @@ class Story {
   lost: () => void = () => {};
 
   /** Each try gets a canvas of its own, and asks for another kind of card: one that has lost its card never gets it back. */
-  attach(canvas: HTMLCanvasElement, tries: number, flat: boolean, part: (w: number, h: number, chapter: number) => Part) {
+  attach(canvas: HTMLCanvasElement, tries: number, flat: boolean, part: Layout) {
     this.scene = flat ? new FlatScene(canvas) : new Scene(canvas, tries);
     ui.flat = flat;
     this.canvas = canvas;
@@ -168,7 +206,7 @@ class Story {
       this.school.onnews = () => this.news();
       addEventListener('resize', this.resize);
       // back from another app or tab: draw once more, whatever the system has kept
-      document.addEventListener('visibilitychange', () => !document.hidden && this.wake());
+      document.addEventListener('visibilitychange', () => (document.hidden ? this.game?.pause?.() : this.wake()));
       addEventListener('pageshow', () => this.wake());
       this.beckon(2200);
     }
@@ -208,7 +246,7 @@ class Story {
     }
     this.poses = DIALS.map((_, c) => pose(c, w, h, this.part(w, h, c)));
     if (this.place) this.aim = this.above(this.place);
-    else this.aim = null;
+    else this.aim = this.game ? this.seen() : null;
     this.wake();
   };
   /** Fetches the handwriting. */
@@ -226,18 +264,51 @@ class Story {
     this.wake();
   }
   /** Puts a picture under the plates. */
-  private lay(i: number) {
+  lay(i: number) {
     if (!this.pictures) return;
     this.shown = i;
     this.pictures.points(i, this.reader.want);
     ui.mine = false;
   }
 
+  /** Where one looks from in a game. */
+  private seen(): Aim | null {
+    const { w, h } = this.size;
+    return this.game?.view?.(w, h, this.part(w, h, ui.at, true)) ?? null;
+  }
+  /** A game begins: what the walk was busy with stops, and the camera goes where the game wants it. */
+  play(g: Game) {
+    this.touched();
+    this.let();
+    this.beat = null;
+    this.homework = [];
+    this.school.drop();
+    this.game = g;
+    g.begin();
+    const to = this.seen();
+    if (to) this.launch(aimAt(this.poses, this.s), to, () => {});
+    this.wake();
+  }
+  /** It is over: everything back to where the walk was. */
+  stop() {
+    const { game } = this;
+    if (!game) return;
+    this.let();
+    this.drag = null;
+    game.leave();
+    this.game = null;
+    this.dirty = this.stale = true;
+    this.judge();
+    if (this.aim) this.launch(this.aim, aimAt(this.poses, this.s), () => (this.aim = null), 0.7);
+    this.wake();
+  }
+
   go(chapter: number) {
     const to = clamp(chapter, 0, CHAPTERS - 1);
+    this.stop();
     if (this.place || this.flight) {
-      // first up from the plain, then on
-      if (to === AT.plain) return this.surface();
+      // first up from the plain, or back from a game, then on
+      if (to === AT.plain && ui.at === AT.plain) return this.surface();
       if (this.place) this.surface(() => this.go(to), 0.5);
       else {
         const { then } = this.flight!;
@@ -284,6 +355,7 @@ class Story {
   /* ---------- nudging ---------- */
   /** How bright a lamp of the reader should be. */
   private wish = (d: number): number => {
+    if (this.game) return this.game.wish(d);
     const c = Math.round(this.s);
     if (c === AT.one) return WISH;
     if (c === AT.three) return CARDS[ui.card].wish;
@@ -296,12 +368,25 @@ class Story {
     return !this.trip && ui.at > AT.one && ui.at < AT.plain && (ui.at === AT.three || (ui.at === AT.writer ? ui.book : ui.ready));
   }
   press() {
+    if (this.game) {
+      if (!this.game.may) return;
+      ui.held = true;
+      this.game.press?.();
+      this.quickly();
+      return;
+    }
     if (!this.may) return;
     ui.held = true;
     this.beats = 0;
     this.homework = [];
     this.school.stop();
     if (ui.mine) this.next();
+    this.wake();
+  }
+  /** In a game nobody has to follow the first nudges again: straight on with many. */
+  quickly(rate = 600) {
+    this.fast = true;
+    this.school.teach(KIND[ui.at]!, this.net(ui.at), ui.seen[ui.at], rate, FASTEST[ui.at]);
     this.wake();
   }
   let() {
@@ -471,7 +556,7 @@ class Story {
     }
   }
   /** How well does it do? */
-  private judge() {
+  judge() {
     const c = ui.at;
     const { reader } = this;
     if (c === AT.three) {
@@ -537,7 +622,8 @@ class Story {
     if (p && !this.trip) {
       const [x, z] = p;
       const [px, pz, half] = this.pad;
-      if (c < AT.plate) shape = Math.hypot(x - clamp(Math.round(x), 0, c === AT.one ? 0 : 2), z) < 0.6 ? 'grab' : '';
+      if (this.game) shape = this.game.shape(x, z, [e.clientX, e.clientY]);
+      else if (c < AT.plate) shape = Math.hypot(x - clamp(Math.round(x), 0, c === AT.one ? 0 : 2), z) < 0.6 ? 'grab' : '';
       else if (c === AT.plain) shape = this.flight || ui.flat ? '' : 'zoom-in';
       else if (c < AT.writer && Math.abs(x - px) < half && Math.abs(z - pz) < half) shape = 'crosshair';
       else if (c === AT.plate && Math.abs(x - 13.5) < 14.5 && Math.abs(z - 14) < 15) shape = 'crosshair';
@@ -559,6 +645,14 @@ class Story {
     this.touched();
     if (this.trip || this.drag) return;
     const c = ui.at;
+    if (this.game) {
+      const p = this.on(e.clientX, e.clientY);
+      if (!p || !this.game.down(p[0], p[1], [e.clientX, e.clientY])) return;
+      this.canvas!.setPointerCapture(e.pointerId);
+      this.drag = { kind: 'game', id: e.pointerId, dial: 0, angle: 0, x: p[0], z: p[1] };
+      this.wake();
+      return;
+    }
     if (c === AT.plain) {
       this.tap = { id: e.pointerId, x: e.clientX, y: e.clientY };
       return;
@@ -596,7 +690,8 @@ class Story {
     const p = this.on(e.clientX, e.clientY);
     if (!p) return;
     const [x, z] = p;
-    if (d.kind === 'turn') {
+    if (d.kind === 'game') this.game?.move(x, z);
+    else if (d.kind === 'turn') {
       const a = Math.atan2(x - d.dial, -z);
       if (Math.hypot(x - d.dial, z) > 0.08) {
         let by = a - d.angle;
@@ -617,7 +712,7 @@ class Story {
   /** The wheel turns the dial under the pointer. */
   private wheel = (e: WheelEvent) => {
     e.preventDefault();
-    if (ui.at > AT.three || this.trip || this.drag) return;
+    if (ui.at > AT.three || this.trip || this.drag || this.game) return;
     const p = this.on(e.clientX, e.clientY);
     const i = p && clamp(Math.round(p[0]), 0, ui.at === AT.one ? 0 : 2);
     if (!p || i === null || Math.hypot(p[0] - i, p[1]) > 0.6) return;
@@ -632,6 +727,7 @@ class Story {
       return;
     }
     if (!this.drag || e.pointerId !== this.drag.id) return;
+    if (this.drag.kind === 'game') this.game?.up();
     if (this.drag.kind === 'write') this.restAt = performance.now();
     if (this.drag.kind === 'turn' && ui.at === AT.one) this.match(0.022);
     this.heard('tune');
@@ -881,9 +977,10 @@ class Story {
     }
 
     if (this.teach(real, now)) busy = true;
+    if (this.game?.step(real, now)) busy = true;
 
     // the light changes softly
-    const k = 1 - Math.exp(-dt * (this.fast ? 14 : 11));
+    const k = 1 - Math.exp(-dt * (this.game?.quick ?? (this.fast ? 14 : 11)));
     let moved = 0;
     const { light, want } = reader;
     for (let i = 0; i < 784; i++) {
@@ -912,7 +1009,7 @@ class Story {
     }
 
     // the writer writes as long as it has paper
-    if (this.s > AT.deep + 0.5 && this.s < AT.writer + 0.3 && writer.wished < 0 && this.lines > 0 && ui.book) {
+    if (this.s > AT.deep + 0.5 && this.s < AT.writer + 0.3 && writer.wished < 0 && this.lines > 0 && ui.book && !this.game) {
       const n = writer.write(dt, 17);
       if (n) this.heard('letter', writer.text.endsWith(' ') ? 1 : 0);
       this.lines -= n;
@@ -956,14 +1053,16 @@ class Story {
 
   private draw() {
     const { scene, reader, writer, size, poses, s } = this;
-    const pad = (this.pad = stand(reader.board, poses, s, ui.dials));
+    const own = stand(reader.board, poses, s, ui.dials);
+    const pad = (this.pad = this.game?.pad ?? own);
     const aim = this.aim ?? aimAt(poses, s);
     this.view = camera(aim, size.w, size.h);
     const near = Math.round(s);
-    const ring = near === AT.one ? this.ring : near === AT.three ? 1 : ui.mine || !this.pictures || near > AT.deep ? 0 : 1;
+    const ring = this.game ? +this.game.rings : near === AT.one ? this.ring : near === AT.three ? 1 : ui.mine || !this.pictures || near > AT.deep ? 0 : 1;
     reader.lamps(s, ui.dials, ring, this.wish);
     const { lamps } = reader.board;
     if (this.spark > 0) lamps[(SIGNED + FIRST) * LAMP + 4] = Math.min(1, reader.glow[SIGNED + FIRST] + this.spark * 0.35);
+    this.game?.dress();
     this.tell();
 
     const { ink, pen } = this;
@@ -1048,13 +1147,14 @@ class Story {
     const from = c === AT.writer ? net.glow[0] : c === AT.deep ? reader.glow : reader.light;
     const row = c === AT.plate ? 0 : top * (last.lights + 1);
     const best: Two[] = [];
+    const room = c === AT.deep ? 1 : ui.room; // there the sum has one line, the scene needs the rest
     for (let i = 0; i < last.lights; i++) {
       if (from[i] < 0.04) continue;
       const v = Math.abs(from[i] * last.dials[row + i]) + from[i] * 1e-4;
-      if (best.length < ui.room || v > best[best.length - 1][0]) {
+      if (best.length < room || v > best[best.length - 1][0]) {
         best.push([v, i]);
         best.sort((x, y) => y[0] - x[0]);
-        if (best.length > ui.room) best.pop();
+        if (best.length > room) best.pop();
       }
     }
     ui.terms = best.map(([, i]) => ({ light: from[i], dial: last.dials[row + i] }));

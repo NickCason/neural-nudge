@@ -60,8 +60,8 @@ export class FlatScene {
           continue;
         }
         const w = b.sheet[at * 2] * b.gain;
-        const x = b.lights[row * b.size.lights + i];
-        const a = Math.min(1, Math.abs(w) ** 0.8 * (0.42 + 0.75 * x) + b.sheet[at * 2 + 1] * 0.5);
+        const x = b.lights[row * b.size.lights + i] * p[9];
+        const a = Math.min(1, p[9]) * Math.min(1, Math.abs(w) ** 0.8 * (0.42 + 0.75 * x) + b.sheet[at * 2 + 1] * 0.5);
         const c = w >= 0 ? ADD : TAKE;
         const g = 20 + 62 * x * (1 - a);
         for (let k = 0; k < 3; k++) d[at * 4 + k] = g + (c[k] - g) * a;

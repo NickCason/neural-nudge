@@ -19,6 +19,8 @@ export class Writer {
   /** What it should guess, when it is learning from the book; otherwise -1. */
   wished = -1;
   text = '';
+  /** Nobody may see yet what it is going to say. */
+  secret = false;
   turning = new Turning();
   private due = 0;
   private lit = new Float32Array(WINDOW * SIGNS);
@@ -81,7 +83,7 @@ export class Writer {
     b.lights[at + DESK] = 1;
     for (let j = 0; j < SIGNS; j++) {
       const o = (DESK + j) * LAMP;
-      const d = net.glow[1][j] - b.lamps[o + 4];
+      const d = (this.secret ? 0 : net.glow[1][j]) - b.lamps[o + 4];
       b.lamps[o + 4] += d * k;
       moved += Math.abs(d);
       b.lamps[o + 6] += ((this.wished >= 0 ? ring : 0) - b.lamps[o + 6]) * 0.25;

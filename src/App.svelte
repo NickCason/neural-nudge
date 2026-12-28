@@ -6,7 +6,9 @@
   import { AT, DIALS } from './story/table';
   import { Ears } from './story/sound';
   import { CARDS, story, ui } from './story/story.svelte';
-  import { NAMES, words } from './words';
+  import { gameAt, games, type Name, play, STOP, won } from './games/play.svelte';
+  import { ROUNDS } from './games/letters';
+  import { GAMES, NAMES, round, rules, words } from './words';
 
   let canvas = $state<HTMLCanvasElement>();
   /** Each try gets a canvas of its own: one that has lost its card never gets another. */
@@ -16,15 +18,17 @@
   const two = (v: number) => (Math.abs(v) < 0.005 ? '0.00' : v.toFixed(2).replace('-', '−'));
 
   /** The part of the screen the words leave free. The numbers are those of app.css. */
-  const part = (w: number, h: number, chapter: number): Part => {
+  const part = (w: number, h: number, chapter: number, game = false): Part => {
+    const guess = game && chapter === AT.writer;
     if (w < h) {
       const k = w > 600 ? 1.22 : 1;
-      const [top, foot] = [chapter < AT.plate ? 172 : 190, chapter === AT.three ? 236 : chapter === AT.writer ? 176 : 132];
+      const [top, foot] = guess ? [h < 680 ? 222 : 246, 236] : [chapter < AT.plate ? 172 : gameAt(chapter) ? (w < 400 ? 220 : 212) : 190, chapter === AT.three ? 236 : chapter === AT.writer ? 176 : game ? 96 : 132];
       return [0.05, (top * k) / h, 0.95, 1 - (foot * k) / h];
     }
     const low = h < 560;
     const column = (low ? Math.max(270, Math.min(330, w * 0.36)) : Math.max(300, Math.min(660, w * 0.27))) + Math.max(16, w * 0.026);
-    if (low && chapter < AT.plain) return [(column + w * 0.02) / w, 0.05, 0.93, chapter === AT.writer ? 0.82 : 0.95];
+    if (low && chapter < AT.plain) return [(column + w * 0.02) / w, 0.05, 0.93, chapter === AT.writer && !guess ? 0.82 : 0.95];
+    if (guess) return [(column + w * 0.03) / w, 0.07, 0.96, 0.95];
     if (chapter === AT.deep) return [0.015, 0.045, 0.985, 0.9];
     if (chapter === AT.plain) return [-0.04, 0.2, 1.04, 0.93];
     return [(column + w * 0.02) / w, 0.05, 0.97, chapter === AT.writer ? 0.8 : 0.91];
@@ -64,7 +68,19 @@
     ears?.mute(!yes);
   }
 
-  const wanted = () => DIALS.indexOf(+location.hash.slice(1).replace(/\D/g, ''));
+  const wanted = () => (asked() ? STOP[asked()!] : DIALS.indexOf(+location.hash.slice(1).replace(/\D/g, '')));
+  /** A game has an address of its own as well. */
+  const LINKS: Record<string, Name> = { '#two-dots': 'dots', '#pull-the-lamps': 'pull', '#next-letter': 'letters' };
+  const asked = (): Name | undefined => LINKS[location.hash];
+  let invited = $state<Name | undefined>(asked());
+  $effect(() => {
+    if (!invited || !ui.live || ui.at !== STOP[invited] || ui.moving || !ui.ready || !ui.book) return;
+    const name = invited;
+    untrack(() => {
+      invited = undefined;
+      games.start(name);
+    });
+  });
   let started = false;
   async function open(on: HTMLCanvasElement, n: number) {
     await Promise.race([document.fonts.load('600 40px "Recursive Variable"'), new Promise((r) => setTimeout(r, 1500))]);
@@ -98,6 +114,7 @@
     })();
     const onhash = () => {
       if (wanted() >= 0) story.go(wanted());
+      invited = asked();
     };
     addEventListener('hashchange', onhash);
     return () => removeEventListener('hashchange', onhash);
@@ -122,6 +139,39 @@
     if (on && !e.repeat) story.press();
     if (!on) story.let();
   };
+  /* the games */
+  const here = $derived(gameAt(ui.at));
+  function toggle() {
+    if (play.on) {
+      history.replaceState(null, '', `#${DIALS[ui.at]}`);
+      return games.stop();
+    }
+    hear();
+    (document.activeElement as HTMLElement | null)?.blur(); // the space bar belongs to the game now
+    games.start(here!);
+  }
+  const ROWS = ['qwertyuiop', 'asdfghjkl', 'zxcvbnm '];
+  const code = (l: string) => (l === ' ' ? 26 : l.charCodeAt(0) - 97);
+  /** The visitor's own keyboard guesses too, unless it is just working on a button. */
+  function type(e: KeyboardEvent) {
+    if (!play.on || about || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (play.on === 'dots') {
+      const way = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+      if (!way) return;
+      e.preventDefault();
+      games.dots?.push(way[0], way[1]);
+      return;
+    }
+    if (play.on !== 'letters') return;
+    const l = e.key.toLowerCase();
+    if (!/^[a-z ]$/.test(l) || (l === ' ' && (e.target as HTMLElement).closest?.('button'))) return;
+    e.preventDefault();
+    if (!e.repeat) games.letters?.guess(code(l));
+  }
+  const page = $derived(play.letters.text);
+  /** The page is longer than its place: then its first line fades. */
+  let [high, room] = $state([0, 1]);
+
   const says = $derived(ui.mine && (ui.at === AT.ten || ui.at === AT.deep) && ui.seen[ui.at] > 0);
   const score = $derived(
     says ? (ui.says < 0 ? 'It says nothing' : `It says ${ui.says}`) :
@@ -132,9 +182,10 @@
 
 {#key tries}<canvas bind:this={canvas} {@attach guard} aria-hidden="true"></canvas>{/key}
 
-<div class="shade" class:on={ui.live && ui.at >= AT.writer} class:full={ui.down}></div>
+<div class="shade" class:on={ui.live && ui.at >= AT.writer} class:full={ui.down} class:guess={play.on === 'letters'}></div>
 
-<main class:deep={ui.at === AT.deep} class:plain={ui.at === AT.plain}>
+<svelte:window onkeydown={type} />
+<main class:deep={ui.at === AT.deep} class:plain={ui.at === AT.plain} class:play={play.on} class:guess={play.on === 'letters'}>
   <!-- the same dials for the keyboard and for those who do not see the scene -->
   {#if ui.live && !ui.moving && ui.at <= AT.three}
     {#each ui.grips as [x, y, r], i}
@@ -143,11 +194,73 @@
   {/if}
   <div class="col">
   <div class="say">
-    <h1><b>{num(ui.dials)}</b> {ui.dials === 1 ? 'dial' : 'dials'}</h1>
-    <p class="line" aria-live="polite">{words()}</p>
-    {#if ui.at > AT.one && ui.at < AT.plain}<p class="score" aria-live={says ? 'polite' : 'off'}><b>{score}</b>{#if score && told}{' '}{/if}<span>{told}</span></p>{/if}
+    {#if play.on === 'dots'}
+      <h1><b>{play.dots.parts.length}</b> {play.dots.parts.length === 1 ? 'dot' : 'dots'} for a {play.dots.target}</h1>
+    {:else if play.on === 'pull'}
+      <h1><b>{num(play.pull.dials)}</b> dials</h1>
+    {:else if play.on === 'letters'}
+      <h1><b>{play.letters.you}&thinsp;:&thinsp;{play.letters.it}</b> you and it</h1>
+    {:else}
+      <h1><b>{num(ui.dials)}</b> {ui.dials === 1 ? 'dial' : 'dials'}</h1>
+    {/if}
+    {#if play.on === 'letters' && play.letters.phase !== 'over'}
+      <p class="page" class:long={high > room + 2} bind:clientHeight={room}><span bind:offsetHeight={high}><span>{page.slice(0, -8)}</span><b>{page.slice(-8)}</b><i class={play.letters.phase}>{play.letters.phase === 'show' ? (play.letters.answer === ' ' ? '␣' : play.letters.answer) : '\u00a0'}</i></span></p>
+    {:else}
+      <p class="line" aria-live="polite">{play.on ? rules() : words()}</p>
+    {/if}
+    {#if play.on === 'dots'}
+      <p class="score" aria-live="polite"><b>{play.dots.parts.length || play.warming ? score : ''}</b>{' '}<span>{play.dots.parts.length || play.warming ? told : ''}</span></p>
+    {:else if play.on === 'pull'}
+      <p class="score"><b>{play.pull.right} of 100 right</b>{' '}<span>{play.pull.left} lamps left</span></p>
+    {:else if play.on === 'letters'}
+      <p class="score">{#if play.letters.phase === 'over'}<b>{ROUNDS} letters</b>{' '}<span>it has read {num(play.letters.read)}</span>{:else}<b>letter {Math.min(ROUNDS, play.letters.round + (play.letters.phase === 'show' ? 0 : 1))} of {ROUNDS}</b>{/if}</p>
+    {:else if ui.at > AT.one && ui.at < AT.plain}<p class="score" aria-live={says ? 'polite' : 'off'}><b>{score}</b>{#if score && told}{' '}{/if}<span>{told}</span></p>{/if}
+    {#if here && !ui.moving && !ui.held}
+      <button class="game" class:on={play.on} onclick={toggle} disabled={!ui.ready || !ui.book}>
+        {#if play.on}<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round" /></svg>Stop playing
+        {:else}<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">{#if here === 'dots'}<circle cx="7.6" cy="15" r="4.1" fill="currentColor" /><circle cx="17" cy="8.4" r="4.1" fill="currentColor" />{:else if here === 'pull'}<circle cx="12" cy="8" r="5" fill="currentColor" /><path d="M12 13.6V17M6 21h12" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-dasharray="2.2 3" />{:else}<path d="M4 20h9M17 20h3" stroke="currentColor" stroke-width="2" stroke-linecap="round" /><path d="M5.5 15.5L9 5l3.5 10.5M6.7 12h4.6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />{/if}</svg>Play: {GAMES[here]}{#if won[here]}<svg class="tick" viewBox="0 0 24 24" width="18" height="18" role="img" aria-label="won"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" /></svg>{/if}{/if}
+      </button>
+    {/if}
   </div>
 
+  {#if play.on === 'dots'}
+  <div class="do">
+    <p class="sum">
+      {#if play.dots.parts.length && !play.warming}
+        {#each play.dots.parts.slice(0, 3) as v, i}{#if i}<i>+</i>{/if}<span class={v < 0 ? 'blue' : 'amber'}>{two(v)}</span>{/each}
+        {#if play.dots.parts.length > 3}<i>+</i><span class="more">{play.dots.parts.length - 3} more</span>{/if}
+        <i>+</i><span class="more">own {two(play.dots.own)}</span><i>=</i><b>{two(play.dots.light)}</b>
+      {/if}
+    </p>
+    <div class="keys">
+      {#if play.dots.solved}<button class="next now" onclick={() => games.dots?.ask(games.dots.next())}>Now a {games.dots?.next()}</button>
+      {:else}<button class="next" onclick={() => games.dots?.show()} disabled={play.warming || !play.dots.fewest || play.dots.shown}>Show me</button>{/if}
+      <button class="again" onclick={() => games.dots?.clear()} disabled={!play.dots.parts.length} aria-label="Clear the pad"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M5.2 8.2A8 8 0 1 1 4 12.6M5 3.6v5h5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /></svg><span>clear the pad</span></button>
+    </div>
+  </div>
+  {:else if play.on === 'pull'}
+  <div class="do">
+    <div class="keys">
+      {#if play.pull.over}<button class="next now" onclick={() => games.pull?.again()}>All 128 again</button>
+      {:else}<button class="nudge" {@attach guard} class:held={ui.held} onpointerdown={hold} onpointerup={() => story.let()} onpointercancel={() => story.let()} onlostpointercapture={() => story.let()} onkeydown={(e) => key(e, true)} onkeyup={(e) => key(e, false)} onblur={() => story.let()} oncontextmenu={(e) => e.preventDefault()} disabled={play.warming}>Nudge</button>{/if}
+      <button class="next" onclick={() => games.pull?.blind()} disabled={play.warming || play.pull.over}>Pull ten blindly</button>
+    </div>
+  </div>
+  {:else if play.on === 'letters'}
+  <div class="do">
+    {#if play.letters.phase === 'over'}
+      <p class="own"><span>Now it writes on by itself, one guess after the other:</span> {play.letters.end}<b>{play.letters.own}</b></p>
+      <div class="keys"><button class="next now" onclick={() => games.letters?.again()}>Another page</button></div>
+    {:else}
+      <p class="sum tell" aria-live="polite">{round()}</p>
+      <div class="letters" role="group" aria-label="Which letter comes next?">
+        {#each ROWS as row}
+          <div>{#each row as l}<button class:space={l === ' '} class:answer={play.letters.phase === 'show' && play.letters.answer === l} class:yours={play.letters.phase === 'show' && play.letters.yours === l} class:its={play.letters.phase === 'show' && play.letters.its === l} aria-disabled={play.letters.phase !== 'ask'} aria-label={l === ' ' ? 'space' : l} onclick={() => games.letters?.guess(code(l))}>{l === ' ' ? 'space' : l}</button>{/each}</div>
+        {/each}
+      </div>
+    {/if}
+  </div>
+  {:else}
   <div class="do">
     {#if ui.terms.length}
       <p class="sum">
@@ -193,16 +306,28 @@
       {#if ui.at > AT.one && ui.at < AT.plain}<button class="again" disabled={!((ui.seen[ui.at] > 0) || (ui.at === AT.plate && ui.painted) || (ui.at === AT.three && (ui.turned[1] || ui.turned[2])))} onclick={() => story.forget()} aria-label="Start over"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M5.2 8.2A8 8 0 1 1 4 12.6M5 3.6v5h5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /></svg><span>start over</span></button>{/if}
     </div>
   </div>
+  {/if}
   </div>
 
-  {#if ui.at === AT.writer && !ui.moving}
+  {#if ui.at === AT.writer && !ui.moving && !play.on}
     <p class="strip" aria-hidden="true"><span>{ui.text.slice(0, -8)}</span><b>{ui.text.slice(-8)}</b>{#if ui.next}<i>{ui.next === ' ' ? '␣' : ui.next}</i>{:else}<i class="bar"></i>{/if}</p>
   {/if}
 
-  {#if (ui.at === AT.ten || ui.at === AT.deep) && !ui.moving && ui.ready}
+  {#if (ui.at === AT.ten || ui.at === AT.deep) && !ui.moving && ui.ready && !play.on}
     <div class="offhand" role="group" aria-label="Show it a picture without drawing one">
       {#each Array(10) as _, d}<button onclick={() => story.sample(d)}>{d}</button>{/each}<button onclick={() => story.letter()}>a letter</button>
     </div>
+  {/if}
+
+  {#if play.on === 'dots' && !play.warming}
+    <div class="offhand" role="group" aria-label="Play with the keyboard">
+      <button onclick={() => games.dots?.put()}>put down a dot, then move it with the arrow keys</button><button onclick={() => games.dots?.undo()}>take it away</button>
+      {#each Array(10) as _, d}<button onclick={() => games.dots?.ask(d)} aria-label={`Make it say ${d}`}>{d}</button>{/each}
+    </div>
+  {:else if play.on === 'pull' && !play.warming && !play.pull.over}
+    <div class="offhand" role="group" aria-label="Play with the keyboard"><button onclick={() => games.pull?.blind(1)}>pull one lamp, any of them</button></div>
+  {:else if play.on === 'letters'}
+    <p class="unseen" aria-live="polite">{play.letters.phase === 'ask' ? `… ${page.slice(-60)}: which letter comes next?` : ''}</p>
   {/if}
 
   <div class="tools">
@@ -212,7 +337,7 @@
 
   <nav aria-label="How many dials">
     {#each DIALS as d, i}
-      <button class:here={ui.at === i} aria-current={ui.at === i ? 'step' : undefined} onclick={() => go(i)} aria-label={`${num(d)} ${d === 1 ? 'dial' : 'dials'}: ${NAMES[i]}`}><i></i><span>{d > 1e9 ? '175 billion' : num(d)}</span></button>
+      <button class:here={ui.at === i} aria-current={ui.at === i ? 'step' : undefined} onclick={() => go(i)} aria-label={`${num(d)} ${d === 1 ? 'dial' : 'dials'}: ${NAMES[i]}${gameAt(i) && won[gameAt(i)!] ? `, won at ${GAMES[gameAt(i)!]}` : ''}`}><i class:won={gameAt(i) && won[gameAt(i)!]}></i><span>{d > 1e9 ? '175 billion' : num(d)}</span></button>
     {/each}
   </nav>
 </main>

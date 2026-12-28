@@ -27,7 +27,7 @@ canvas { position: fixed; inset: 0; width: 100vw; height: 100dvh; touch-action: 
 /* where the scene runs under the words, it is darker there */
 .shade { position: fixed; inset: 0; pointer-events: none; opacity: 0; transition: opacity 0.7s; background: linear-gradient(90deg, rgb(4 4 5 / 0.92) 0, rgb(4 4 5 / 0.84) 26%, rgb(4 4 5 / 0) 46%), linear-gradient(0deg, rgb(4 4 5 / 0.9) 0, rgb(4 4 5 / 0.82) 9%, rgb(4 4 5 / 0) 17%); }
 .shade.on { opacity: 0.55; }
-.shade.full { opacity: 1; }
+.shade.full, .shade.guess { opacity: 1; }
 /* A finger that holds a button or turns a dial must not select words on an iPhone: nothing in the scene can be selected, and app and canvas stop the touch themselves (guard in App.svelte). */
 main, main *, canvas { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 main { position: fixed; inset: 0; pointer-events: none; }
@@ -37,12 +37,13 @@ main button { pointer-events: auto; }
 h1 { margin: 0; font-weight: 420; font-size: clamp(17px, 1.15vw, 26px); color: var(--dim); line-height: 1.05; }
 h1 b { display: block; font-weight: 300; font-size: clamp(46px, 4.5vw, 112px); letter-spacing: -0.035em; color: var(--ink); font-variant-numeric: tabular-nums; margin-left: -0.04em; white-space: nowrap; }
 .line { margin: 1.1em 0 0; font-size: clamp(18px, 1.22vw, 30px); line-height: 1.4; text-wrap: pretty; max-width: 25em; }
-.score { margin: 0.8em 0 0; min-height: 1.42em; color: var(--dim); font-size: clamp(16px, 1.05vw, 25px); font-variant-numeric: tabular-nums; }
+.score { margin: 0.65em 0 0; min-height: 1.42em; color: var(--dim); font-size: clamp(16px, 1.05vw, 25px); font-variant-numeric: tabular-nums; }
 .score b { font-weight: 560; color: var(--ink); }
 
 .do { margin-top: auto; display: flex; flex-direction: column; gap: clamp(12px, 1.1vw, 26px); }
-.deep .do { position: absolute; left: 0; right: 0; top: calc(40vh - clamp(18px, 5.4vh, 74px)); }
-.deep .sum { min-height: 3em; }
+.deep .do { position: absolute; left: 0; right: 0; top: calc(46vh - clamp(18px, 5.4vh, 74px)); }
+.deep .sum { white-space: nowrap; }
+.deep .line { max-width: min(25em, 24.5vw); }
 .deep .again span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .sum { margin: 0; font-size: clamp(18px, 1.3vw, 32px); font-variant-numeric: tabular-nums; line-height: 1.5; }
 .sum i { font-style: normal; color: var(--dim); margin: 0 0.32em; }
@@ -86,9 +87,40 @@ h1 b { display: block; font-weight: 300; font-size: clamp(46px, 4.5vw, 112px); l
 .strip i { font-style: normal; color: var(--amber); min-width: 0.62em; }
 .strip .bar { width: 0.09em; min-width: 0; height: 1.05em; margin: 0.22em 0.53em 0 0.06em; background: var(--amber); }
 
+/* ---------- the games ---------- */
+.game { display: inline-flex; align-items: center; gap: 0.5em; margin: 0.85em 0 0 -2px; border: 0; border-radius: 999px; padding: 0.55em 1.05em 0.58em 0.8em; font-size: clamp(17px, 1.08vw, 26px); font-weight: 520; line-height: 1.1; color: var(--ink); background: rgb(255 255 255 / 0.06); box-shadow: inset 0 0 0 1.5px rgb(246 176 78 / 0.55); }
+.game svg { flex: none; color: var(--amber); }
+.game:hover { background: rgb(255 255 255 / 0.12); }
+.game:disabled { opacity: 0.45; }
+.game.on { box-shadow: inset 0 0 0 1.5px rgb(255 255 255 / 0.22); }
+.game.on svg { color: var(--dim); }
+.play .sum { min-height: 1.5em; }
+/* the page of the book: what the writer sees of it is bright */
+.page { margin: 0.8em 0 0; height: calc(1.42em * 4); display: flex; flex-direction: column; justify-content: flex-end; overflow: hidden; font-size: clamp(22px, 1.75vw, 42px); line-height: 1.42; font-weight: 400; color: #a69d8f; overflow-wrap: break-word; }
+.page.long { -webkit-mask-image: linear-gradient(180deg, transparent, #000 1.6em); mask-image: linear-gradient(180deg, transparent, #000 1.6em); }
+.page span { white-space: pre-wrap; }
+.page > span { margin-bottom: auto; }
+.page b { font-weight: 560; color: var(--ink); white-space: pre-wrap; }
+.page i { font-style: normal; display: inline-block; width: 0.7em; line-height: 1.14; margin: 0 0.05em; border-radius: 5px; text-align: center; font-weight: 640; color: var(--amber); }
+.page .ask { background: var(--amber); box-shadow: 0 0 26px rgb(246 160 60 / 0.4); }
+.page .show { box-shadow: inset 0 0 0 1.5px var(--amber); }
+.own { margin: 0; min-height: calc(1.45em * 6); font-size: clamp(18px, 1.3vw, 32px); line-height: 1.45; color: #a69d8f; }
+.own span { display: block; color: var(--ink); margin-bottom: 0.3em; }
+.own b { font-weight: 520; color: var(--amber); }
+.letters { display: grid; gap: 6px; }
+.letters div { display: flex; justify-content: center; gap: 5px; }
+.letters button { position: relative; flex: 0 1 calc((100% - 45px) / 10); min-width: 0; height: clamp(38px, min(2.9vw, 5.4vh), 70px); padding: 0; border: 0; border-radius: 9px; background: rgb(255 255 255 / 0.1); color: var(--ink); font-size: clamp(19px, 1.35vw, 32px); font-weight: 480; line-height: 1; touch-action: manipulation; transition: opacity 0.15s; }
+.letters .space { flex-basis: calc((100% - 45px) / 10 * 3 + 10px); font-size: clamp(16px, 1.05vw, 24px); }
+.letters button:hover { background: rgb(255 255 255 / 0.18); }
+.letters button[aria-disabled='true'] { background: rgb(255 255 255 / 0.05); color: var(--dim); cursor: default; }
+.letters button.yours { background: rgb(255 255 255 / 0.22); color: var(--ink); }
+.letters button.answer { background: var(--ink); color: #17130c; }
+.letters button.its::after { content: ''; position: absolute; right: 4px; top: 4px; width: 9px; height: 9px; border-radius: 50%; background: var(--amber); box-shadow: 0 0 0 1.5px var(--night); }
+
 nav { position: absolute; left: var(--edge); bottom: clamp(16px, 3.6vh, 40px); margin-left: -10px; display: flex; gap: clamp(4px, 0.8vw, 20px); }
 nav button { background: none; border: 0; padding: 10px; display: flex; align-items: center; gap: 9px; color: var(--dim); font-size: clamp(15px, 0.95vw, 21px); font-variant-numeric: tabular-nums; line-height: 1; }
 nav i { width: 9px; height: 9px; border-radius: 50%; background: #6b655b; }
+nav .won { background: #ffe3b0; box-shadow: 0 0 9px 1px rgb(255 214 150 / 0.75); }
 nav .here { color: var(--ink); }
 nav .here i { background: var(--amber); box-shadow: 0 0 12px var(--amber); }
 
@@ -128,9 +160,20 @@ dialog::backdrop { background: rgb(0 0 0 / 0.72); }
   .sheet dl div { grid-template-columns: 1fr; }
 }
 
+/* On a wide, low screen the words of this stop, the hands and the pad stand one above the other: they go by the height there. */
+@media (min-aspect-ratio: 1/1) and (min-height: 561px) {
+  .deep h1 b { font-size: clamp(46px, min(4.5vw, 8.8vh), 112px); }
+  .deep .line { font-size: clamp(18px, min(1.22vw, 2.55vh), 30px); }
+  .deep .score { font-size: clamp(16px, min(1.05vw, 2.2vh), 25px); }
+  .deep .game { font-size: clamp(17px, min(1.08vw, 2.2vh), 26px); }
+  .deep .do { gap: clamp(12px, min(1.1vw, 1.8vh), 26px); }
+  .deep .nudge, .deep .next { font-size: clamp(19px, min(1.2vw, 2.55vh), 30px); }
+}
+
 /* ---------- upright: words above, hands below, the scene between them. The numbers are those of part() in App.svelte. ---------- */
 @media (max-aspect-ratio: 1/1) {
   .shade { background: linear-gradient(180deg, rgb(4 4 5 / 0.94) 0, rgb(4 4 5 / 0.85) 150px, rgb(4 4 5 / 0) 235px, rgb(4 4 5 / 0) calc(100% - 210px), rgb(4 4 5 / 0.9) calc(100% - 90px)); }
+  .shade.guess { opacity: 1; background: linear-gradient(180deg, rgb(4 4 5 / 0.94) 0, rgb(4 4 5 / 0.85) 205px, rgb(4 4 5 / 0) 275px, rgb(4 4 5 / 0) calc(100% - 320px), rgb(4 4 5 / 0.93) calc(100% - 215px)); }
   .col { display: contents; }
   .say { position: absolute; left: 20px; right: 20px; top: calc(44px + env(safe-area-inset-top)); }
   h1 { display: flex; align-items: baseline; gap: 0.4em; font-size: 18px; }
@@ -138,6 +181,7 @@ dialog::backdrop { background: rgb(0 0 0 / 0.72); }
   .line { margin-top: 0.5em; font-size: 17.5px; line-height: 1.36; max-width: none; }
   .score { position: absolute; right: 0; top: 0.5em; margin: 0; font-size: 15.5px; text-align: right; line-height: 1.2; }
   .score b { display: block; }
+  .deep .line { max-width: none; }
   .do, .deep .do { position: absolute; left: 20px; right: 20px; top: auto; bottom: calc(14px + env(safe-area-inset-bottom)); margin: 0; gap: 12px; }
   .sum, .deep .sum { text-align: center; font-size: 18.5px; white-space: nowrap; min-height: 0; }
   .keys { flex-wrap: nowrap; gap: 9px; }
@@ -149,6 +193,14 @@ dialog::backdrop { background: rgb(0 0 0 / 0.72); }
   .brush { position: fixed; right: 8px; top: 38dvh; flex-direction: column; background: none; gap: 10px; padding: 0; }
   .brush button { flex-direction: column; gap: 7px; width: 72px; padding: 9px 6px 7px; border-radius: 18px; font-size: 14.5px; }
   .brush i { width: 30px; height: 30px; }
+  .game { margin-top: 9px; padding: 8px 14px 8px 10px; font-size: 16px; }
+  .page { margin-top: 6px; height: calc(1.36em * 4); font-size: 20px; line-height: 1.36; }
+  .guess .sum { white-space: normal; font-size: 16.5px; line-height: 1.3; min-height: 2.6em; display: grid; align-content: end; }
+  .guess .do { left: 10px; right: 10px; gap: 9px; }
+  .own { margin: 0 10px 6px; min-height: calc(1.4em * 5); font-size: 17px; line-height: 1.4; }
+  .letters button { height: 45px; font-size: 20px; }
+  .own { margin: 0 10px 6px; }
+  .letters .space { font-size: 16px; }
   .strip { left: 0; right: 0; bottom: calc(118px + env(safe-area-inset-bottom)); padding-right: 26px; font-size: 25px; }
   .tools { right: 6px; top: env(safe-area-inset-top); gap: 0; }
   nav { left: 8px; right: 100px; top: env(safe-area-inset-top); bottom: auto; margin: 0; gap: 0; }
@@ -156,6 +208,15 @@ dialog::backdrop { background: rgb(0 0 0 / 0.72); }
   nav span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   nav i { width: 8px; height: 8px; }
   nav .here i { width: 24px; border-radius: 5px; }
+}
+@media (max-aspect-ratio: 1/1) and (max-height: 680px) {
+  .page { height: calc(1.36em * 3); }
+  .shade.guess { background: linear-gradient(180deg, rgb(4 4 5 / 0.94) 0, rgb(4 4 5 / 0.85) 170px, rgb(4 4 5 / 0) 222px, rgb(4 4 5 / 0) calc(100% - 290px), rgb(4 4 5 / 0.93) calc(100% - 205px)); }
+}
+@media (max-aspect-ratio: 1/1) and (max-width: 400px) {
+  h1 { font-size: 16px; }
+  h1 b { font-size: 34px; }
+  .score { font-size: 14px; }
 }
 /* an upright tablet: the same, a size larger */
 @media (max-aspect-ratio: 1/1) and (min-width: 600px) {
@@ -183,6 +244,17 @@ dialog::backdrop { background: rgb(0 0 0 / 0.72); }
   .line { margin-top: 0.35em; font-size: 16px; line-height: 1.32; }
   .score { margin-top: 0.4em; font-size: 15px; }
   .do, .deep .do { position: static; margin-top: auto; gap: 9px; }
+  .deep .line { max-width: none; }
+  .game { margin-top: 8px; padding: 7px 13px 7px 10px; font-size: 16px; }
+  .guess .say { position: relative; }
+  .guess .score { position: absolute; right: 0; top: 0.55em; margin: 0; }
+  .guess .score span { display: none; }
+  .page { margin-top: 5px; height: calc(1.32em * 3); font-size: 18.5px; line-height: 1.32; }
+  .guess .do { gap: 6px; }
+  .guess .tell { white-space: normal; min-height: 0; }
+  .letters { gap: 4px; }
+  .letters button { height: 35px; }
+  .own { min-height: 0; font-size: 16px; line-height: 1.35; }
   .sum, .deep .sum { font-size: 16px; line-height: 1.3; min-height: 0; }
   .keys { gap: 8px; flex-wrap: nowrap; white-space: nowrap; }
   .nudge, .next { font-size: 17px; padding: 0.7em 1.15em 0.74em; }
