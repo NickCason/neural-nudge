@@ -1,263 +1,120 @@
 <script lang="ts">
-  import { game } from './game.svelte';
-  import { neuronName } from './ui/names';
-  import BoxPlot from './ui/BoxPlot.svelte';
-  import Burst from './ui/Burst.svelte';
-  import DrivePlot from './ui/DrivePlot.svelte';
-  import HillPlot from './ui/HillPlot.svelte';
-  import Inspector from './ui/Inspector.svelte';
-  import Lesson from './ui/Lesson.svelte';
-  import LevelStrip from './ui/LevelStrip.svelte';
-  import LinePlot from './ui/LinePlot.svelte';
-  import NetworkView from './ui/NetworkView.svelte';
-  import PlanePlot from './ui/PlanePlot.svelte';
-  import Readout from './ui/Readout.svelte';
-  import Tally from './ui/Tally.svelte';
-  import SurfacePlot from './ui/SurfacePlot.svelte';
-  import Switch from './ui/Switch.svelte';
-  import ToolTray from './ui/ToolTray.svelte';
+  import { onMount } from 'svelte';
+  import { ACROSS, LEARN, LETTERS, TEST } from './data/sheet';
+  import { Pictures } from './net/pictures';
+  import { DIALS, type Part } from './story/poses';
+  import { CARDS, story, ui } from './story/story.svelte';
+  import { NAMES, words } from './words';
 
-  // The level lives in the address, so a level can be linked to and the back button works.
-  function fromHash() {
-    const params = new URLSearchParams(location.search);
-    if (params.has('unlock')) game.unlockAll = true;
-    const wanted = Number(location.hash.replace('#', '')) - 1;
-    if (Number.isInteger(wanted) && wanted !== game.index) game.go(wanted);
-  }
+  let canvas: HTMLCanvasElement;
+  const num = (n: number) => n.toLocaleString('en-US');
+  const two = (v: number) => (Math.abs(v) < 0.005 ? '0.00' : v.toFixed(2).replace('-', '−'));
 
-  fromHash();
+  /** The part of the screen the words leave free. */
+  const part = (w: number, h: number, chapter: number): Part => {
+    if (w < h) {
+      const [top, foot] = [chapter < 2 ? 178 : 198, chapter === 1 ? 238 : 134];
+      return [0.05, top / h, 0.95, 1 - foot / h];
+    }
+    const column = Math.max(300, Math.min(660, w * 0.27)) + Math.max(16, w * 0.026);
+    return chapter === 4 ? [0.015, 0.045, 0.985, 0.9] : [(column + w * 0.02) / w, 0.05, 0.97, 0.91];
+  };
 
-  $effect(() => {
-    const hash = `#${game.index + 1}`;
-    if (location.hash !== hash) history.replaceState(null, '', location.pathname + location.search + hash);
+  onMount(() => {
+    const chapter = DIALS.indexOf(+location.hash.slice(1).replace(/\D/g, ''));
+    (async () => {
+      await Promise.race([document.fonts.load('600 40px "Recursive Variable"'), new Promise((r) => setTimeout(r, 1500))]);
+      await new Promise((r) => requestAnimationFrame(() => setTimeout(r))); // the words first: asking for the card can take seconds
+      await story.mount(canvas, part);
+      if (chapter > 0) story.go(chapter);
+      const img = new Image();
+      img.src = `${import.meta.env.BASE_URL}data/digits.webp`;
+      await img.decode();
+      const c = document.createElement('canvas');
+      [c.width, c.height] = [img.width, img.height];
+      const x = c.getContext('2d', { willReadFrequently: true })!;
+      x.drawImage(img, 0, 0);
+      story.give(new Pictures(x.getImageData(0, 0, c.width, c.height).data, c.width, LEARN + TEST + LETTERS, ACROSS));
+    })();
+    const onhash = () => {
+      const i = DIALS.indexOf(+location.hash.slice(1).replace(/\D/g, ''));
+      if (i >= 0) story.go(i);
+    };
+    addEventListener('hashchange', onhash);
+    return () => removeEventListener('hashchange', onhash);
   });
-
-  const showHill = $derived(game.level.hill !== undefined && game.hiddenSize === 0);
-  /** The table of groups only makes sense with exactly two hidden neurons. */
-  const showTally = $derived(
-    !!game.level.show?.tally && game.spec.layers.length === 2 && game.spec.layers[0].size === 2,
+  const go = (i: number) => {
+    history.replaceState(null, '', `#${DIALS[i]}`);
+    story.go(i);
+  };
+  const hold = (e: PointerEvent) => {
+    (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
+    story.press();
+  };
+  const key = (e: KeyboardEvent, on: boolean) => {
+    if (e.key !== ' ' && e.key !== 'Enter') return;
+    e.preventDefault();
+    if (on && !e.repeat) story.press();
+    if (!on) story.let();
+  };
+  const score = $derived(
+    ui.at === 2 || ui.at === 3 || ui.at === 4 ? (ui.seen[ui.at] || (ui.at === 2 && ui.painted) ? `${ui.right[ui.at]} of 100 right` : '') : '',
   );
-  /** Hidden neurons all have the same three dials, so they can share one box. */
-  const showNeurons = $derived(!!game.level.show?.neurons && game.spec.layers.length === 2);
-  const showSurface = $derived(!!game.level.show?.surface && game.spec.layers.length === 2);
-  let lift = $state<'flat' | 'lifted'>(game.lifted ? 'lifted' : 'flat');
-  $effect(() => {
-    game.lifted = lift === 'lifted';
-  });
+  const told = $derived(ui.at === 1 ? (ui.seen[1] ? `${ui.seen[1]} ${ui.seen[1] === 1 ? 'nudge' : 'nudges'}` : '') : ui.seen[ui.at] ? `after ${num(ui.seen[ui.at])} ${ui.seen[ui.at] === 1 ? 'picture' : 'pictures'}` : '');
 </script>
 
-<svelte:window onhashchange={fromHash} />
+<canvas bind:this={canvas} aria-hidden="true"></canvas>
 
-<div class="app">
-  <header class="top">
-    <span class="mark hand">NeuralNudge</span>
-    <LevelStrip />
-  </header>
+<main class:last={ui.at === 4}>
+  <div class="say">
+    <h1><b>{num(ui.dials)}</b> {ui.dials === 1 ? 'dial' : 'dials'}</h1>
+    <p class="line" aria-live="polite">{words()}</p>
+    {#if score || told}<p class="score"><b>{score}</b>{#if score && told}{' '}{/if}<span>{told}</span></p>{/if}
+  </div>
 
-  {#key game.index}
-  <main>
-    <section class="lesson-pane">
-      <Lesson />
-      <Inspector />
-    </section>
+  <div class="do">
+    {#if ui.terms.length}
+      <p class="sum">
+        {#each ui.terms as t, i}
+          {#if i}<i>+</i>{/if}<span class="t"><span>{t.light % 1 < 0.004 ? Math.round(t.light) : two(t.light)}</span><i>×</i><span class={t.dial < -0.004 ? 'blue' : 'amber'}>{two(t.dial)}</span></span>
+        {/each}
+        {#if ui.more}<i>+</i><span class="more">{num(ui.more)} more</span>{/if}
+        <i>=</i><b>{two(ui.out)}</b>
+      </p>
+    {/if}
 
-    <section class="bench" aria-label="The machine">
-      <div class="net-wrap">
-        <NetworkView />
+    {#if ui.at === 1}
+      <div class="cards">
+        {#each CARDS as c, i}
+          <button class="card" class:on={ui.card === i} aria-pressed={ui.card === i} onclick={() => story.pick(i)}>
+            <span class="dots">{#each c.lights as l}<i class:lit={l > 0}></i>{/each}</span>
+            <span class="want"><svg viewBox="-16 -16 32 32" width="34" height="34" aria-hidden="true"><circle r="14" fill="none" stroke={c.wish ? '#ffe9c4' : '#5d5850'} stroke-width={c.wish ? 3 : 1.4} /><circle r="10" fill={`rgb(255 214 150 / ${ui.cards[i]})`} stroke="#5d5850" stroke-width=".8" /></svg></span>
+            <span class="what">{c.wish ? 'should shine' : 'should stay dark'}</span>
+          </button>
+        {/each}
       </div>
-      <ToolTray />
-      {#if showHill}
-        <div class="hill-wrap"><HillPlot /></div>
+    {/if}
+
+    <div class="keys">
+      {#if ui.at > 0}
+        <button class="nudge" class:held={ui.held} onpointerdown={hold} onpointerup={() => story.let()} onpointercancel={() => story.let()} onlostpointercapture={() => story.let()} onkeydown={(e) => key(e, true)} onkeyup={(e) => key(e, false)} onblur={() => story.let()} oncontextmenu={(e) => e.preventDefault()} disabled={ui.at > 1 && !ui.ready}>Nudge</button>
       {/if}
-      {#if game.level.box && game.hiddenSize === 0}
-        <div class="box-wrap"><BoxPlot /></div>
+      {#if ui.at === 2 && !ui.moving}
+        <span class="brush" role="group" aria-label="Paint the dials">
+          <button class="a" class:on={ui.brush === 1} aria-pressed={ui.brush === 1} onclick={() => (ui.brush = 1)}><i></i>add</button>
+          <button class="b" class:on={ui.brush === -1} aria-pressed={ui.brush === -1} onclick={() => (ui.brush = -1)}><i></i>take away</button>
+        </span>
       {/if}
-      {#if showTally && showNeurons}
-        <Switch
-          bind:value={game.under}
-          label="What to show under the network"
-          options={[
-            { id: 'table', text: 'Table' },
-            { id: 'box', text: 'Neurons as points' },
-          ]}
-        />
+      {#if ui.at < DIALS.length - 1}
+        <button class="next" class:now={ui.done[ui.at]} onclick={() => go(ui.at + 1)}>{num(DIALS[ui.at + 1])} dials</button>
       {/if}
-      {#if showTally && !(showNeurons && game.under === 'box')}
-        <Tally />
-      {:else if showNeurons}
-        <div class="box-wrap"><BoxPlot /></div>
-      {/if}
-    </section>
+      {#if ui.seen[ui.at] || (ui.at === 2 && ui.painted)}<button class="again" onclick={() => story.forget()} aria-label="Start over"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M5.2 8.2A8 8 0 1 1 4 12.6M5 3.6v5h5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /></svg><span>start over</span></button>{/if}
+    </div>
+  </div>
 
-    <section class="world" aria-label="How it's doing">
-      <Readout />
-      {#if showSurface}
-        <Switch
-          bind:value={lift}
-          label="How to draw the dot plot"
-          options={[
-            { id: 'flat', text: 'Flat' },
-            { id: 'lifted', text: 'Lifted' },
-          ]}
-        />
-      {/if}
-      <div class="plots" class:bare={showSurface && game.lifted}>
-        {#if showSurface && game.lifted}
-          <SurfacePlot />
-        {:else if game.level.view === 'line'}
-          <LinePlot />
-        {:else if game.level.view === 'drive'}
-          <DrivePlot />
-        {:else}
-          <PlanePlot />
-        {/if}
-      </div>
-      {#if game.focus}
-        <p class="note">
-          Showing {neuronName(game.spec, game.focus.layer, game.focus.neuron)} on its own. Click the output neuron to
-          see the final answer again.
-        </p>
-      {/if}
-    </section>
-  </main>
-  {/key}
-</div>
-
-<Burst />
-
-<style>
-  .app {
-    min-height: 100%;
-    display: grid;
-    grid-template-rows: auto 1fr;
-    padding: 0 clamp(1rem, 2.5vw, 2rem) 1.5rem;
-    padding-left: max(clamp(1rem, 2.5vw, 2rem), env(safe-area-inset-left));
-    padding-right: max(clamp(1rem, 2.5vw, 2rem), env(safe-area-inset-right));
-  }
-
-  .top {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 1rem;
-    padding: 0.9rem 0;
-    border-bottom: 1.5px solid var(--rule);
-  }
-
-  .mark {
-    font-size: var(--step-2);
-    font-weight: 800;
-    line-height: 1;
-    letter-spacing: -0.02em;
-    text-shadow: 0 0 18px color-mix(in srgb, var(--chalk) 35%, transparent);
-  }
-
-  main {
-    display: grid;
-    grid-template-columns: minmax(16rem, 22rem) minmax(0, 1.25fr) minmax(0, 1fr);
-    gap: clamp(1.25rem, 2.5vw, 2.5rem);
-    padding-top: 1.5rem;
-    align-items: start;
-    animation: arrive 0.35s ease-out;
-  }
-
-  /* The one page-level motion: a new level settles into place. */
-  @keyframes arrive {
-    from {
-      opacity: 0;
-      transform: translateY(8px);
-    }
-  }
-
-  .bench {
-    display: grid;
-    gap: 1.1rem;
-    min-width: 0;
-  }
-
-  /* The machine sits in a lit well: the one place on the page that glows. */
-  .net-wrap {
-    border: 1.5px solid var(--rule);
-    border-radius: 14px;
-    padding: 0.5rem;
-    background:
-      radial-gradient(120% 90% at 50% 45%, rgba(40, 96, 84, 0.42), transparent 70%),
-      var(--board-deep);
-    box-shadow:
-      inset 0 0 60px rgba(0, 0, 0, 0.45),
-      0 18px 50px -24px rgba(0, 0, 0, 0.8);
-  }
-
-  .world {
-    display: grid;
-    gap: 1rem;
-    min-width: 0;
-  }
-
-  .plots {
-    display: grid;
-    gap: 0.9rem;
-    max-width: 30rem;
-    border-radius: 10px;
-    box-shadow:
-      0 0 0 1.5px var(--rule),
-      0 18px 50px -24px rgba(0, 0, 0, 0.8);
-  }
-
-  .plots.bare {
-    box-shadow: none;
-  }
-
-  .note {
-    color: var(--dust);
-    font-size: var(--step--1);
-    max-width: 44ch;
-  }
-
-  .lesson-pane {
-    display: grid;
-    gap: 1.25rem;
-    align-content: start;
-  }
-
-  .box-wrap {
-    max-width: 20rem;
-    justify-self: center;
-    width: 100%;
-  }
-
-  .hill-wrap {
-    max-width: 26rem;
-    justify-self: center;
-    width: 100%;
-  }
-
-  @media (max-width: 1080px) {
-    main {
-      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    }
-
-    .lesson-pane {
-      grid-column: 1 / -1;
-    }
-  }
-
-  @media (max-width: 720px) {
-    main {
-      grid-template-columns: minmax(0, 1fr);
-    }
-
-    /* On a phone the plot goes above the dials, so both fit on screen while you turn them. */
-    .world {
-      order: 2;
-    }
-
-    .bench {
-      order: 3;
-    }
-
-    .plots {
-      max-width: 26rem;
-    }
-  }
-</style>
+  <nav aria-label="How many dials">
+    {#each DIALS as d, i}
+      <button class:here={ui.at === i} aria-current={ui.at === i ? 'step' : undefined} onclick={() => go(i)} aria-label={`${num(d)} ${d === 1 ? 'dial' : 'dials'}: ${NAMES[i]}`}><i></i><span>{num(d)}</span></button>
+    {/each}
+  </nav>
+</main>
