@@ -14,7 +14,8 @@ email=$(git config user.email)
 
 cd dist
 rm -rf .git
-git init -q -b gh-pages
+git init -q
+git checkout -q -b gh-pages # not "init -b": older gits do not know it
 git add -A
 git -c user.name="$name" -c user.email="$email" commit -q -m "Deploy $rev"
 git push -q --force "$remote" gh-pages
