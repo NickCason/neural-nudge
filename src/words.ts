@@ -35,6 +35,6 @@ export function words(): string {
       if (ui.moving || (ui.down && !ui.spot)) return '';
       if (ui.spot?.home) return ui.spot.dial ? 'Your first dial, where you left it. No light ever falls in this corner, so no nudge turned it.' : 'Your first dial. Nobody has turned it yet.';
       if (ui.spot) return 'One of 175 billion. It multiplies, like your first one. There is nothing else in here.';
-      return 'GPT-3 had this many in 2020. Its settings were never published: these are yours, repeated.';
+      return 'GPT-3 had this many in 2020. Its own were never published: these are yours, repeated. Touch one.';
   }
 }

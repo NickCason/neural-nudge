@@ -162,6 +162,7 @@ class Story {
     canvas.addEventListener('pointermove', this.over);
     canvas.addEventListener('pointerup', this.up);
     canvas.addEventListener('pointercancel', this.up);
+    canvas.addEventListener('wheel', this.wheel, { passive: false });
     canvas.addEventListener('webglcontextlost', this.gone);
     if (!ui.live) {
       this.school.onnews = () => this.news();
@@ -612,6 +613,16 @@ class Story {
     }
     [d.x, d.z] = [x, z];
     this.wake();
+  };
+  /** The wheel turns the dial under the pointer. */
+  private wheel = (e: WheelEvent) => {
+    e.preventDefault();
+    if (ui.at > AT.three || this.trip || this.drag) return;
+    const p = this.on(e.clientX, e.clientY);
+    const i = p && clamp(Math.round(p[0]), 0, ui.at === AT.one ? 0 : 2);
+    if (!p || i === null || Math.hypot(p[0] - i, p[1]) > 0.6) return;
+    const by = clamp(e.deltaY * [1, 16, 400][e.deltaMode], -120, 120);
+    this.turn(i, this.reader.hand[i] - by * 0.00035);
   };
   private up = (e: PointerEvent) => {
     if (this.tap && e.pointerId === this.tap.id) {

@@ -29,7 +29,7 @@ canvas { position: fixed; inset: 0; width: 100vw; height: 100dvh; touch-action: 
 .shade.on { opacity: 0.55; }
 .shade.full { opacity: 1; }
 /* A finger that holds a button or turns a dial must not select words on an iPhone: nothing in the scene can be selected, and app and canvas stop the touch themselves (guard in App.svelte). */
-main, canvas { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+main, main *, canvas { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 main { position: fixed; inset: 0; pointer-events: none; }
 main button { pointer-events: auto; }
 .col { position: absolute; left: var(--edge); top: clamp(18px, 5.4vh, 74px); bottom: clamp(74px, 11.5vh, 136px); width: var(--column); display: flex; flex-direction: column; }

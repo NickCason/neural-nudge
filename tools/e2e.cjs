@@ -37,6 +37,7 @@ setTimeout(() => { console.log('took too long'); process.exit(2) }, 560000)
   await page.waitForTimeout(500)
   check('0.80 x 0.60 = 0.48', (await page.locator('.sum').innerText()).replace(/\s+/g, '') === '0.80×0.60=0.48', (await page.locator('.sum').innerText()).replace(/\s+/g, ''))
   check('the page knows that it matches', /multiplication/.test(await line()))
+  if (!phone) { const [x, y] = await at(0.3, 0, 0); await page.mouse.move(x, y); const v = await S(() => story.reader.hand[0]); await page.mouse.wheel(0, 100); await page.waitForTimeout(300); const w = await S(() => story.reader.hand[0]); check('the wheel turns it too', Math.abs(w - v + 0.035) < 0.01, `${v.toFixed(3)} -> ${w.toFixed(3)}`) }
   await next()
 
   // three dials, by hand
