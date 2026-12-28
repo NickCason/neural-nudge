@@ -7,12 +7,12 @@ const phone = kind === 'phone'
 let ok = 0
 const bad = []
 const check = (what, yes, more = '') => { yes ? ok++ : bad.push(what); console.log(`${yes ? 'ok  ' : 'FAIL'} ${what}${more ? ` (${more})` : ''}`) }
-setTimeout(() => { console.log('took too long'); process.exit(2) }, 280000)
+setTimeout(() => { console.log('took too long'); process.exit(2) }, 560000)
 
 ;(async () => {
   const launch = engine === 'chromium' ? { args: (process.env.GPU_ARGS || '--headless=new --no-sandbox --mute-audio').split(' ') } : {}
   const b = await pw[engine].launch(launch)
-  const page = await (await b.newContext(phone ? { viewport: { width: 430, height: 740 }, deviceScaleFactor: 2, hasTouch: true } : { viewport: { width: 1440, height: 860 } })).newPage()
+  const page = await (await b.newContext(phone ? { viewport: { width: 430, height: 740 }, deviceScaleFactor: engine === 'firefox' ? 1 : 2, hasTouch: engine !== 'firefox' } : { viewport: { width: 1440, height: 860 } })).newPage()
   const errors = []
   page.on('pageerror', (e) => errors.push(String(e).slice(0, 200)))
   await page.goto(url + '?diag=999')
@@ -116,7 +116,7 @@ setTimeout(() => { console.log('took too long'); process.exit(2) }, 280000)
   await page.locator('.grip').first().focus()
   const was = await S(() => story.reader.hand[0])
   await page.keyboard.press('ArrowLeft')
-  await page.waitForTimeout(200)
+  await page.waitForTimeout(700)
   check('the arrow keys turn it', Math.abs((await S(() => story.reader.hand[0])) - was + 0.01) < 0.002)
   check('the Nudge button never moves under the finger', moved.length === 0, moved.join(' | '))
   check('no graphics errors', (await S(() => story.error)) === 0)

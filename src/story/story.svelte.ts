@@ -367,13 +367,18 @@ class Story {
       return this.homework.length > 0;
     }
     const b = ui.at === AT.writer ? writer.board : this.reader.board;
-    if (ui.held && !this.beat && !this.fast) {
-      if (school.open) return true; // the last lessons are still on their way
-      this.start();
-    }
-    if (this.beat) {
-      const q = this.beat;
-      q.t += (dt * 1000) / q.len;
+    if (ui.held && !this.beat && !this.fast && school.open) return true; // the last lessons are still on their way
+    // It goes by the clock, not by the pictures: a slow device draws fewer of them, but learns just as fast.
+    let left = dt * 1000;
+    while (left > 0 && !this.fast) {
+      if (!this.beat) {
+        if (!ui.held) break;
+        this.start();
+      }
+      const q = this.beat!;
+      const takes = Math.min(left, (1 - q.t) * q.len);
+      q.t += takes / q.len + 1e-6;
+      left -= Math.max(takes, 0.5);
       const back = clamp((q.t - 0.34) / 0.42, 0, 1);
       b.back = [back, back > 0 && back < 1 ? clamp((q.len - 90) / 260, 0, 1) : 0];
       this.gaps();
@@ -399,7 +404,7 @@ class Story {
           }
         } else if (!ui.held && ui.at === AT.writer) this.lines = 60;
       }
-      return true;
+      if (this.fast || left <= 0) return true;
     }
     if (!this.fast) return school.open;
     // not every picture is shown: one that changes more often than twice a second would only flicker
@@ -780,7 +785,8 @@ class Story {
     requestAnimationFrame(this.step);
   }
   private step = (now: number) => {
-    const dt = clamp((now - this.was) / 1000, 0, 0.05);
+    const real = clamp((now - this.was) / 1000, 0, 0.5);
+    const dt = Math.min(real, 0.05);
     this.was = now;
     const { reader, writer } = this;
     let busy = !!this.drag;
@@ -819,7 +825,7 @@ class Story {
       }
     }
 
-    if (this.teach(dt, now)) busy = true;
+    if (this.teach(real, now)) busy = true;
 
     // the light changes softly
     const k = 1 - Math.exp(-dt * (this.fast ? 14 : 11));
