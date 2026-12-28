@@ -31,6 +31,8 @@ export class Board {
   threads = 0.5;
   /** The wish on its way back: how far it has come (0 to 1), and how strong it is. */
   back: [number, number] = [0, 0];
+  /** Lamps feed lamps here: the last ones speak first, and those before them only when they have been told. */
+  inTurn = false;
   /** How brightly all of it is seen, and how much of it is still there. */
   lit = 1;
   veil = 1;
@@ -343,9 +345,10 @@ export class Scene {
     for (const { b, t } of boards) {
       if (b.threads <= 0) continue;
       let from = 0;
-      for (const q of b.groups) {
+      for (const [i, q] of b.groups.entries()) {
+        const told = b.inTurn ? Math.max(0, Math.min(1, 2 * b.back[0] - (i ? 0 : 1))) : b.back[0];
         const cells = t.on[b.plates[from * PLATE + 10]];
-        use('thread', { uDials: t.dials, uLights: t.lights, uWhich: t.which, uPlates: t.plates, uLampAt: t.lampAt, uGain: b.gain, uCells: cells, uGridN: [q.across, q.down], uThick: 1.5 * v.dpr, uBase: from, uPass: b.veil * b.lit * b.threads * Math.min(1, 260 / (q.across * q.down)), uBack: b.back });
+        use('thread', { uDials: t.dials, uLights: t.lights, uWhich: t.which, uPlates: t.plates, uLampAt: t.lampAt, uGain: b.gain, uCells: cells, uGridN: [q.across, q.down], uThick: 1.5 * v.dpr, uBase: from, uPass: b.veil * b.lit * b.threads * Math.min(1, 260 / (q.across * q.down)), uBack: [told, told > 0 && told < 1 ? b.back[1] : 0] });
         if (cells) four(this.none, cells * q.count);
         from += q.count;
       }

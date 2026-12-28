@@ -232,7 +232,19 @@ class Story {
 
   go(chapter: number) {
     const to = clamp(chapter, 0, CHAPTERS - 1);
-    if (this.place || this.flight) this.surface();
+    if (this.place || this.flight) {
+      // first up from the plain, then on
+      if (to === AT.plain) return this.surface();
+      if (this.place) this.surface(() => this.go(to), 0.5);
+      else {
+        const { then } = this.flight!;
+        this.flight!.then = () => {
+          then();
+          this.go(to);
+        };
+      }
+      return;
+    }
     if (to === ui.at && !this.trip) return;
     this.touched();
     this.let();
@@ -245,7 +257,7 @@ class Story {
     if (to === AT.plain && ui.seen[AT.writer] < 40000) this.study(AT.writer, 60000);
     if (to >= AT.writer) this.lines = 90;
     const far = Math.abs(this.way(to) - this.way(this.s));
-    this.trip = { from: this.s, to, t: 0, len: calm() ? 0.001 : 1 + 0.6 * far };
+    this.trip = { from: this.s, to, t: 0, len: calm() ? 0.001 : Math.min(5.6, 1 + 0.6 * far) };
     ui.moving = true;
     this.stale = true;
     this.judge();
@@ -307,7 +319,10 @@ class Story {
   /** One nudge that one can follow: the light arrives, the lamp is compared with its ring, the wish runs back, the dials turn. */
   private start() {
     if (this.beats > 0 || ui.seen[ui.at] > 0 || ui.at === AT.writer) this.next();
-    this.beat = { t: 0, len: Math.max(60, 780 * 0.7 ** this.beats), told: false };
+    // the first ones are slow enough to follow; where the wish has two stations to go, they take a little longer
+    const two = ui.at >= AT.deep;
+    this.reader.board.inTurn = this.writer.board.inTurn = two;
+    this.beat = { t: 0, len: Math.max(60, (two ? 1150 : 780) * 0.7 ** this.beats), told: false };
     this.beats++;
   }
   /** All dials turn, by what lies there. */
@@ -763,7 +778,7 @@ class Story {
     });
   }
   /** Back up, until all of it is in sight again. */
-  surface(then: () => void = () => {}) {
+  surface(then: () => void = () => {}, haste = 1) {
     if (!this.place) return;
     const top = this.poses[AT.plain].aim;
     this.place = null;
@@ -775,11 +790,11 @@ class Story {
       this.pin = [0, 0, 0];
       then();
     };
-    this.launch(this.aim!, seenFrom(top, [0, 0], this.origin, this.tall!), done);
+    this.launch(this.aim!, seenFrom(top, [0, 0], this.origin, this.tall!), done, haste);
   }
-  private launch(from: Aim, to: Aim, then: () => void) {
+  private launch(from: Aim, to: Aim, then: () => void, haste = 1) {
     const far = Math.abs(Math.log(to.dist / from.dist)) + (Math.hypot(to.at[0] - from.at[0], to.at[2] - from.at[2]) > from.dist * 3 && to.dist < from.dist * 3 ? 6 : 0);
-    this.flight = { from, to, t: 0, len: calm() ? 0.001 : 1 + 0.42 * far, then };
+    this.flight = { from, to, t: 0, len: calm() ? 0.001 : (1 + 0.42 * far) * haste, then };
     ui.flying = true;
     this.wake();
   }

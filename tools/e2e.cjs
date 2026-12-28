@@ -85,6 +85,9 @@ setTimeout(() => { console.log('took too long'); process.exit(2) }, 560000)
   const text = await S(() => ui.text)
   await page.waitForTimeout(1500)
   check('and goes on writing', (await S(() => ui.text)) !== text, JSON.stringify((await S(() => ui.text)).slice(-50)))
+  // an iPhone takes a held finger for the wish to select words, unless three things forbid it; no desktop browser shows it, so the guards themselves are checked
+  const guards = await S(() => ['.nudge', 'canvas'].map((q) => { const e = document.querySelector(q), s = getComputedStyle(e), t = new Event('touchstart', { bubbles: true, cancelable: true }); e.dispatchEvent(t); return [q, s.userSelect || s.webkitUserSelect, getComputedStyle(document.querySelector('.line')).userSelect || getComputedStyle(document.querySelector('.line')).webkitUserSelect, t.defaultPrevented] }))
+  check('a held finger selects no words', guards.every(([, a, b, c]) => a === 'none' && b === 'none' && c), JSON.stringify(guards))
   await next()
 
   // the plain
@@ -104,14 +107,11 @@ setTimeout(() => { console.log('took too long'); process.exit(2) }, 560000)
   await page.getByRole('button', { name: 'What engineers call it', exact: true }).click()
   check('the engineers’ words', /gradient descent/.test(await page.locator('dialog').innerText()))
   await page.keyboard.press('Escape')
-  await page.getByRole('button', { name: 'Back up' }).click()
-  await page.waitForTimeout(300)
-  await still()
 
-  // all the way back, and by keyboard
+  // all the way back from down there, and by keyboard
   await page.locator('nav button').first().click()
+  await page.waitForFunction(() => ui.at === 0 && !ui.moving && !ui.flying, null, { timeout: 60000 })
   await page.waitForTimeout(300)
-  await still()
   check('back at the first dial', /^1\s+dial/.test((await page.locator('h1').innerText()).replace(/\s+/g, ' ')))
   await page.locator('.grip').first().focus()
   const was = await S(() => story.reader.hand[0])

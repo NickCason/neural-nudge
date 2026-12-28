@@ -2,6 +2,10 @@
 
 What AI is, to touch. **[Open it](https://nickcason.github.io/neural-nudge/)**
 
+![Three dials like lens rings in black glass. The lamp above them is too bright, and blue light runs back down to each of them.](public/og.jpg)
+
+*The lamp was too bright. Every dial with light on it is told so, and turns a little.*
+
 It starts with one dial and one lamp. Light comes from below, the dial lets a part of it through, and that is a
 multiplication. From there it is one long pull back:
 

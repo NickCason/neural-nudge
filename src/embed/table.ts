@@ -65,6 +65,7 @@ export class NeuralTable {
   private constructor(private scene: Scene, private pictures: Pictures, private unit: number) {
     this.size = { w: (SLAB[2] - SLAB[0]) * unit, d: (SLAB[3] - SLAB[1]) * unit, h: 77 * unit };
     this.at = (x, z) => [x / unit + (SLAB[0] + SLAB[2]) / 2, z / unit + SLAB[3]];
+    this.reader.board.inTurn = true;
     this.school.onnews = () => {
       this.seen_ = this.school.n;
       this.dirty = true;
@@ -215,7 +216,7 @@ export class NeuralTable {
       while (left > 0 && !this.fast) {
         if (!this.beat) {
           if (this.beats > 0 || this.seen_ > 0) this.lay(picture('deep', this.seen_));
-          this.beat = { t: 0, len: Math.max(60, 780 * 0.7 ** this.beats++), told: false };
+          this.beat = { t: 0, len: Math.max(60, 1150 * 0.7 ** this.beats++), told: false };
         }
         const q = this.beat;
         const takes = Math.min(left, (1 - q.t) * q.len);

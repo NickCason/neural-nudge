@@ -28,6 +28,8 @@ canvas { position: fixed; inset: 0; width: 100vw; height: 100dvh; touch-action: 
 .shade { position: fixed; inset: 0; pointer-events: none; opacity: 0; transition: opacity 0.7s; background: linear-gradient(90deg, rgb(4 4 5 / 0.92) 0, rgb(4 4 5 / 0.84) 26%, rgb(4 4 5 / 0) 46%), linear-gradient(0deg, rgb(4 4 5 / 0.9) 0, rgb(4 4 5 / 0.82) 9%, rgb(4 4 5 / 0) 17%); }
 .shade.on { opacity: 0.55; }
 .shade.full { opacity: 1; }
+/* A finger that holds a button or turns a dial must not select words on an iPhone: nothing in the scene can be selected, and app and canvas stop the touch themselves (guard in App.svelte). */
+main, canvas { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 main { position: fixed; inset: 0; pointer-events: none; }
 main button { pointer-events: auto; }
 .col { position: absolute; left: var(--edge); top: clamp(18px, 5.4vh, 74px); bottom: clamp(74px, 11.5vh, 136px); width: var(--column); display: flex; flex-direction: column; }
@@ -41,6 +43,7 @@ h1 b { display: block; font-weight: 300; font-size: clamp(46px, 4.5vw, 112px); l
 .do { margin-top: auto; display: flex; flex-direction: column; gap: clamp(12px, 1.1vw, 26px); }
 .deep .do { position: absolute; left: 0; right: 0; top: calc(40vh - clamp(18px, 5.4vh, 74px)); }
 .deep .sum { min-height: 3em; }
+.deep .again span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .sum { margin: 0; font-size: clamp(18px, 1.3vw, 32px); font-variant-numeric: tabular-nums; line-height: 1.5; }
 .sum i { font-style: normal; color: var(--dim); margin: 0 0.32em; }
 .sum .t, .more { white-space: nowrap; }

@@ -103,6 +103,7 @@
       const x = c.getContext('2d', { willReadFrequently: true })!;
       x.drawImage(img, 0, 0);
       story.give(Pictures.cut(x.getImageData(0, 0, c.width, c.height).data, c.width, LEARN + TEST + LETTERS, ACROSS));
+      c.width = c.height = 0; // 32 MB that a phone wants back
       story.lend(Book.of(await (await fetch(`${import.meta.env.BASE_URL}data/alice.txt`)).text()));
     })();
     const onhash = () => {
@@ -111,6 +112,12 @@
     addEventListener('hashchange', onhash);
     return () => removeEventListener('hashchange', onhash);
   });
+  /** Pointer events come all the same; but without this an iPhone takes a held finger for the wish to select a word. */
+  const guard = (e: HTMLElement) => {
+    const stop = (t: TouchEvent) => t.cancelable && t.preventDefault();
+    e.addEventListener('touchstart', stop, { passive: false });
+    return () => e.removeEventListener('touchstart', stop);
+  };
   const go = (i: number) => {
     history.replaceState(null, '', `#${DIALS[i]}`);
     story.go(i);
@@ -133,7 +140,7 @@
   const told = $derived(says ? (ui.says < 0 ? '' : `with ${Math.round(ui.sure * 100)} % light`) : ui.at === 1 ? (ui.seen[1] ? `${ui.seen[1]} ${ui.seen[1] === 1 ? 'nudge' : 'nudges'}` : '') : ui.seen[ui.at] ? `after ${num(ui.seen[ui.at])} ${ui.at === AT.writer ? 'letter' : 'picture'}${ui.seen[ui.at] === 1 ? '' : 's'}` : '');
 </script>
 
-{#key tries}<canvas bind:this={canvas} aria-hidden="true"></canvas>{/key}
+{#key tries}<canvas bind:this={canvas} {@attach guard} aria-hidden="true"></canvas>{/key}
 
 <div class="shade" class:on={ui.live && ui.at >= AT.writer} class:full={ui.down}></div>
 
@@ -176,7 +183,7 @@
 
     <div class="keys">
       {#if ui.at > AT.one && ui.at < AT.plain}
-        <button class="nudge" class:held={ui.held} onpointerdown={hold} onpointerup={() => story.let()} onpointercancel={() => story.let()} onlostpointercapture={() => story.let()} onkeydown={(e) => key(e, true)} onkeyup={(e) => key(e, false)} onblur={() => story.let()} oncontextmenu={(e) => e.preventDefault()} disabled={ui.at > AT.three && !(ui.at === AT.writer ? ui.book : ui.ready)}>Nudge</button>
+        <button class="nudge" {@attach guard} class:held={ui.held} onpointerdown={hold} onpointerup={() => story.let()} onpointercancel={() => story.let()} onlostpointercapture={() => story.let()} onkeydown={(e) => key(e, true)} onkeyup={(e) => key(e, false)} onblur={() => story.let()} oncontextmenu={(e) => e.preventDefault()} disabled={ui.at > AT.three && !(ui.at === AT.writer ? ui.book : ui.ready)}>Nudge</button>
       {/if}
       {#if ui.at === 2 && !ui.moving}
         <span class="brush" role="group" aria-label="Paint the dials">
