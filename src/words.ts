@@ -11,6 +11,8 @@ export const NAMES = ['one dial', 'three dials', 'one plate', 'ten plates', 'lam
 export const GAMES: Record<Name, string> = { dots: 'two dots', pull: 'pull the lamps', letters: 'next letter' };
 const COUNT = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'];
 const first = (s: string) => s[0].toUpperCase() + s.slice(1);
+/** A 4, but an 8. */
+export const aDigit = (d: number) => `${d === 8 ? 'an' : 'a'} ${d}`;
 /** How many dials the reader has with so many lamps: ten are left when all are gone, the own ones of the last ten. */
 const dials = (lamps: number) => (lamps * WITH + 10).toLocaleString('en-US');
 export const dots = (n: number) => `${COUNT[n] ?? n} ${n === 1 ? 'dot' : 'dots'}`;
@@ -26,7 +28,7 @@ export function rules(): string {
     if (solved && fewest && n > fewest) return `It says ${t}. But it can be done with ${dots(fewest)}.`;
     if (solved && all) return `All ten digits with ${play.best.dots.reduce((a, b) => a + b, 0)} dots, and not one digit among them.`;
     if (solved && play.best.dots.filter((k) => k > 0).length < 2) return `It sees no ${t}. It adds up light, and ${dots(n)} in the right ${n === 1 ? 'place is' : 'places are'} enough.`;
-    if (solved) return `${first(dots(n))}, and it is as sure of a ${t} as it can be.${n === fewest ? ' Fewer will hardly do.' : ''}`;
+    if (solved) return `${first(dots(n))}, and it is as sure of ${aDigit(t)} as it can be.${n === fewest ? ' Fewer will hardly do.' : ''}`;
     if (rival >= 0) return `The ${t} shines, but so does the ${rival}. Nothing else may be as bright as the ${t}.`;
     if (n > 4) return `A dot can be pulled off the pad again.${fewest ? ` ${first(dots(fewest))} would be enough.` : ''}`;
     if (n) return `Drag the ${n > 1 ? 'dots' : 'dot'} and watch the lamp of the ${t}. Light helps where its plate is amber.`;

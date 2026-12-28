@@ -8,7 +8,7 @@
   import { CARDS, story, ui } from './story/story.svelte';
   import { gameAt, games, type Name, play, STOP, won } from './games/play.svelte';
   import { ROUNDS } from './games/letters';
-  import { GAMES, NAMES, round, rules, words } from './words';
+  import { aDigit, GAMES, NAMES, round, rules, words } from './words';
 
   let canvas = $state<HTMLCanvasElement>();
   /** Each try gets a canvas of its own: one that has lost its card never gets another. */
@@ -196,7 +196,7 @@
   <div class="col">
   <div class="say">
     {#if play.on === 'dots'}
-      <h1><b>{play.dots.parts.length}</b> {play.dots.parts.length === 1 ? 'dot' : 'dots'} for a {play.dots.target}</h1>
+      <h1><b>{play.dots.parts.length}</b> {play.dots.parts.length === 1 ? 'dot' : 'dots'} for {aDigit(play.dots.target)}</h1>
     {:else if play.on === 'pull'}
       <h1><b>{num(play.pull.dials)}</b> dials</h1>
     {:else if play.on === 'letters'}
@@ -210,9 +210,10 @@
       <p class="line" aria-live="polite">{play.on ? rules() : words()}</p>
     {/if}
     {#if play.on === 'dots'}
-      <p class="score" aria-live="polite"><b>{play.dots.parts.length || play.warming ? score : ''}</b>{' '}<span>{play.dots.parts.length || play.warming ? told : ''}</span></p>
+      {@const said = play.best.dots.filter((n) => n > 0)}
+      <p class="score" aria-live="polite">{#if play.dots.solved && said.length}<b>{said.length} of 10 digits</b>{' '}<span>{said.reduce((a, b) => a + b, 0)} dots in all</span>{:else if play.dots.parts.length || play.warming}<b>{score}</b>{' '}<span>{told}</span>{/if}</p>
     {:else if play.on === 'pull'}
-      <p class="score"><b>{play.pull.right} of 100 right</b>{' '}<span>{play.pull.left} lamps left</span></p>
+      <p class="score"><b>{play.pull.right} of 100 right</b>{' '}<span>{play.pull.left} lamps{#if play.best.pull}, best {play.best.pull}{:else}{' '}left{/if}</span></p>
     {:else if play.on === 'letters'}
       <p class="score">{#if play.letters.phase === 'over'}<b>{ROUNDS} letters</b>{' '}<span>it has read {num(play.letters.read)}</span>{:else}<b>letter {Math.min(ROUNDS, play.letters.round + (play.letters.phase === 'show' ? 0 : 1))} of {ROUNDS}</b>{/if}</p>
     {:else if ui.at > AT.one && ui.at < AT.plain}<p class="score" aria-live={says ? 'polite' : 'off'}><b>{score}</b>{#if score && told}{' '}{/if}<span>{told}</span></p>{/if}
@@ -234,7 +235,7 @@
       {/if}
     </p>
     <div class="keys">
-      {#if play.dots.solved}<button class="next now" onclick={() => games.dots?.ask(games.dots.next())}>Now a {games.dots?.next()}</button>
+      {#if play.dots.solved}{@const next = games.dots!.next()}<button class="next now" onclick={() => games.dots?.ask(next)}>{next === play.dots.target ? 'Now you' : `Now ${aDigit(next)}`}</button>
       {:else}<button class="next" onclick={() => games.dots?.show()} disabled={play.warming || !play.dots.fewest || play.dots.shown}>Show me</button>{/if}
       <button class="again" onclick={() => games.dots?.clear()} disabled={!play.dots.parts.length} aria-label="Clear the pad"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M5.2 8.2A8 8 0 1 1 4 12.6M5 3.6v5h5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /></svg><span>clear the pad</span></button>
     </div>
