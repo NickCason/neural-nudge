@@ -158,9 +158,11 @@ void main(){ float x=vS.x, e=clamp((1.-abs(x))*2.2,0.,1.)*vThin; vec3 c=vec3(.02
 export const LAMP_VS = `
 layout(location=0) in vec4 aLamp; layout(location=1) in vec4 aGlow;
 ${SCENE}
-uniform vec3 uRight, uUp; uniform float uMirror; out vec2 vQ; flat out vec4 vGlow; flat out float vR;
+uniform vec3 uRight, uUp; uniform float uMirror; uniform vec4 uGlass; out vec2 vQ; out vec3 vP; flat out vec4 vGlow; flat out float vR;
 void main(){ vec2 k=vec2(gl_VertexID&1,gl_VertexID>>1)*2.-1.; vec3 p=aLamp.xyz; if(uMirror>0.) p.y=-p.y; float s=uMirror>0.?-1.:1.;
-  p+=(uRight*k.x+uUp*k.y*1.)*aLamp.w*1.9; vQ=vec2(k.x,k.y*s)*1.9; vGlow=aGlow; vR=aLamp.w; gl_Position=uCam*vec4(p,1.); }`;
+  p+=(uRight*k.x+uUp*k.y*1.)*aLamp.w*1.9; vQ=vec2(k.x,k.y*s)*1.9; vP=p; vGlow=aGlow; vR=aLamp.w; gl_Position=uCam*vec4(p,1.);
+  // In a slab: a mirror image is seen in the glass, so it is as far away as the glass is there, and only what stands before the glass can hide it.
+  if(uMirror>0.&&uGlass.z>uGlass.x) gl_Position.z-=(uCam*vec4(uEye,1.)).z*p.y/uEye.y; }`;
 /** A ball of opal glass. q: place on it (1 is its edge), px: how much of that a pixel is, glow, sign (-1 for none), how much of its ring is there, how bright it should be. */
 const BALL = `
 uniform sampler2D uSigns;
@@ -181,9 +183,11 @@ vec4 ball(vec2 q,float px,float glow,float sign,float ringed,float wish){
   return vec4(c*in_+h+(warm(clamp(wish,0.,1.))*ring+vec3(.085,.082,.078)*hair)*(1.-in_),max(in_,ring));
 }`;
 export const LAMP_FS = `
-in vec2 vQ; flat in vec4 vGlow; flat in float vR; out vec4 o; uniform float uMirror, uLit, uVeil;
+in vec2 vQ; in vec3 vP; flat in vec4 vGlow; flat in float vR; out vec4 o; uniform float uMirror, uLit, uVeil; uniform vec3 uEye; uniform vec4 uGlass;
 ${BALL}
-void main(){ vec4 c=ball(vQ,max(1e-4,fwidth(length(vQ))),vGlow.x,vGlow.y,vGlow.z,vGlow.w); c.rgb*=uLit; c*=uVeil; o=uMirror>0.?vec4(c.rgb*uMirror,0.):c; }`;
+// How much of a mirror image is there: only what one sees through the slab (left, rear, right, front), and none of it beside.
+float within(){ float d=uEye.y-vP.y; vec2 q=uEye.xz+(vP.xz-uEye.xz)*(uEye.y/max(d,1e-4)), px=max(fwidth(q),vec2(1e-5)), e=min(q-uGlass.xy,uGlass.zw-q)/px; return d>0.?clamp(min(e.x,e.y)+.5,0.,1.):0.; }
+void main(){ vec4 c=ball(vQ,max(1e-4,fwidth(length(vQ))),vGlow.x,vGlow.y,vGlow.z,vGlow.w); c.rgb*=uLit; c*=uVeil; float w=within(); if(uGlass.z<=uGlass.x) w=1.; o=uMirror>0.?vec4(c.rgb*uMirror*w,0.):c; }`;
 
 /** The table: black glass that mirrors a little of what stands on it, and the pad one writes on. */
 export const TABLE_VS = `${SCENE} out vec3 vP; uniform vec4 uTable; void main(){ vec2 k=vec2(gl_VertexID&1,gl_VertexID>>1); vP=vec3(mix(uTable.x,uTable.z,k.x),0.,mix(uTable.y,uTable.w,k.y)); gl_Position=uCam*vec4(vP,1.); }`;

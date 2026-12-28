@@ -330,10 +330,10 @@ export class Scene {
     }
     gl.enable(gl.BLEND);
     // what the black glass mirrors
-    if (v.mirror > 0) {
+    if (v.mirror > 0 && c.eye[1] > 0) {
       gl.blendFunc(gl.ONE, gl.ONE);
       for (const { b, t } of boards) {
-        use('lamp', { uMirror: v.mirror, uLit: b.lit, uVeil: b.veil });
+        use('lamp', { uMirror: v.mirror, uGlass: v.slab ?? [0, 0, 0, 0], uLit: b.lit, uVeil: b.veil });
         four(t.lampVao, b.m);
       }
     }
