@@ -29,9 +29,10 @@ export const ui = $state({
   failed: false,
   /** No graphics card for us: the table is drawn flat, and nobody can fly down to the plain. */
   flat: false,
-  /** The handwriting is there; the book is there. */
+  /** The handwriting is there; the book is there; somebody teaches away from the page (very old browsers cannot do that, and without it there are no games). */
   ready: false,
   book: false,
+  taught: false,
   /** The chapter one is in, or on the way to. */
   at: 0,
   moving: false,
@@ -253,6 +254,7 @@ class Story {
   /** Fetches the handwriting. */
   async fetch(url: string) {
     this.pictures = await this.school.pictures(url);
+    ui.taught = this.school.there;
     ui.ready = true;
     this.lay(3);
     this.wake();

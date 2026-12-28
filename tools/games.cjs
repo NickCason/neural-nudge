@@ -87,6 +87,9 @@ setTimeout(() => { console.log('took too long'); process.exit(2) }, 560000)
   const healed = await S(() => ({ right: play.pull.right, taught: ui.seen[4] - before.seen, dead: [...story.game.p.gone].every((x, j) => !x || story.reader.deep.layers[0].dials.subarray(j * 785, (j + 1) * 785).every((v) => v === 0)) }))
   check('Nudge teaches the others, and what was pulled stays out', healed.taught > 500 && (healed.right >= thin.right + 2 || healed.right >= 90) && healed.dead, `${JSON.stringify(thin)} -> ${JSON.stringify(healed)}`)
   check('the Nudge button never moves', (await box()) === place)
+  // two hands: one holds Nudge, the other goes on pulling
+  const both = await S(async () => { story.press(); for (let n = 0; n < 14; n++) { games.pull.blind(1); await new Promise((r) => setTimeout(r, 70)) } const t = ui.seen[4]; await new Promise((r) => setTimeout(r, 400)); const more = ui.seen[4] - t; story.let(); await new Promise((r) => setTimeout(r, 400)); const { gone } = story.game.p; return { left: play.pull.left, more, dead: [...gone].every((x, j) => !x || story.reader.deep.layers[0].dials.subarray(j * 785, (j + 1) * 785).every((v) => v === 0)), gone: gone.reduce((a, v) => a + v, 0) } })
+  check('with two hands: pulled while it is taught, and still out', both.dead && both.gone === 128 - both.left && (both.more > 100 || (await S(() => play.pull.over))), JSON.stringify(both))
   for (let n = 0; n < 12 && !(await S(() => play.pull.over)); n++) { await page.getByRole('button', { name: 'Pull ten blindly' }).click(); await page.waitForTimeout(60) }
   const end = await S(() => ({ ...play.pull, best: play.best.pull }))
   check('below 80 of 100 it is over, and the best is the one before', end.over && end.right < 80 && end.best === end.last && end.left === end.last - 1, `${await line()}`)

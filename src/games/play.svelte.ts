@@ -664,7 +664,7 @@ class Games {
   letters: NextLetter | null = null;
 
   start(name: Name) {
-    if (ui.at !== STOP[name] || ui.moving || !ui.ready || !ui.book) return;
+    if (ui.at !== STOP[name] || ui.moving || !ui.ready || !ui.book || !ui.taught) return;
     story.stop();
     play.on = name;
     this.dots = name === 'dots' ? new TwoDots() : null;
