@@ -180,5 +180,7 @@ export function stand(b: Board, all: Pose[], s: number, dials: number): Pose['pa
   b.threads = mix(p.threads, q.threads, t);
   const [a, z] = [p.pad, q.pad];
   if (a[3] === 0) return [z[0], z[1], z[2], smooth((t - 0.45) / 0.55) * z[3]];
-  return [mix(a[0], z[0], smooth(t)), mix(a[1], z[1], smooth(t)), grow(a[2], z[2], t), mix(a[3], z[3], t)];
+  // the pad makes room before new plates come
+  const k = c === AT.plate ? smooth(t / 0.4) : smooth(t);
+  return [mix(a[0], z[0], k), mix(a[1], z[1], k), grow(a[2], z[2], t), mix(a[3], z[3], t)];
 }

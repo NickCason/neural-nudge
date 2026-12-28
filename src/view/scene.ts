@@ -73,6 +73,8 @@ export interface Look {
   mirror: number;
   bloom: number;
   expose: number;
+  /** As a guest: only this piece of the table is there (left, rear, right, front), and everything is so much brighter or darker. */
+  slab?: [number, number, number, number];
 }
 
 const INK = 140;
@@ -105,9 +107,10 @@ export class Scene {
   private n = 0;
   private pulse: Pulse;
 
-  constructor(canvas: HTMLCanvasElement, first = 0) {
-    let gl: WebGL2RenderingContext | null = null;
-    for (let i = 0; i < KINDS.length && !gl; i++) gl = context(canvas, KINDS[(first + i) % KINDS.length]);
+  /** On a canvas of its own (`first`: which kind of card to ask for first), or as a guest, with somebody else's context. */
+  constructor(on: HTMLCanvasElement | WebGL2RenderingContext, first = 0) {
+    let gl: WebGL2RenderingContext | null = 'canvas' in on ? on : null;
+    if (!('canvas' in on)) for (let i = 0; i < KINDS.length && !gl; i++) gl = context(on, KINDS[(first + i) % KINDS.length]);
     if (!gl) throw new Error('no WebGL2');
     this.gl = gl;
     const make = (n: string, v: string, f: string) => (this.p[n] = program(gl, v, f, n));
@@ -256,11 +259,33 @@ export class Scene {
     this.resize(v);
     const pic = this.pic!;
     const [W, H] = [pic.w, pic.h];
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.msaa!.fbo);
+    gl.viewport(0, 0, W, H);
+    gl.disable(gl.DEPTH_TEST);
+    gl.clearColor(0, 0, 0, 1);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    this.paint(v, W, H, time);
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, this.msaa!.fbo);
+    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, pic.fbo!);
+    gl.blitFramebuffer(0, 0, W, H, 0, 0, W, H, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+    gl.bindTexture(gl.TEXTURE_2D, pic.t);
+    gl.generateMipmap(gl.TEXTURE_2D);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.viewport(0, 0, W, H);
+    p.film.use();
+    p.film.set({ uPic: pic, uPx: [1 / W, 1 / H], uSeed: (this.n++ % 97) / 97, uBloom: v.bloom, uExpose: v.expose });
+    gl.bindVertexArray(this.none);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+
+  /** Everything that lies on the table, in linear light, into whatever is bound. Reads depth if the host has it switched on, and writes none. */
+  paint(v: Look, W: number, H: number, time = 0) {
+    const { gl, p } = this;
     const c = v.camera;
     const boards = v.boards.map((b) => ({ b, t: this.hold(b) }));
     for (const { b, t } of boards) this.send(b, t);
 
-    const all = { uEye: c.eye, uSize: [W, H], uTime: time, uRight: c.right, uUp: c.up, uFocal: 1 / c.half, uSigns: this.signTex, uInk: this.inkTex };
+    const all = { uEye: c.eye, uSize: [W, H], uTime: time, uRight: c.right, uUp: c.up, uFocal: c.unit / c.half, uSigns: this.signTex, uInk: this.inkTex };
     const use = (n: string, more: Record<string, number | number[] | Tex> = {}) => {
       p[n].use();
       gl.uniformMatrix4fv(p[n].at('uCam'), false, c.cam);
@@ -271,12 +296,10 @@ export class Scene {
       gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, n);
     };
 
-    gl.bindFramebuffer(gl.FRAMEBUFFER, this.msaa!.fbo);
-    gl.viewport(0, 0, W, H);
-    gl.disable(gl.DEPTH_TEST);
-    gl.disable(gl.BLEND);
-    gl.clearColor(0, 0, 0, 1);
-    gl.clear(gl.COLOR_BUFFER_BIT);
+    // a host may have left these on
+    for (const what of [gl.BLEND, gl.CULL_FACE, gl.STENCIL_TEST, gl.POLYGON_OFFSET_FILL, gl.SAMPLE_ALPHA_TO_COVERAGE]) gl.disable(what);
+    gl.colorMask(true, true, true, true);
+    gl.depthMask(false);
     if (v.plain && this.plain?.ready) {
       const [p0, p1] = this.kept.map((b) => this.hold(b).dials);
       gl.bindVertexArray(this.none);
@@ -284,7 +307,7 @@ export class Scene {
     } else {
       // the table reaches as far as one can see
       const far = Math.hypot(c.eye[0] - 0, c.eye[1], c.eye[2]) * 6;
-      use('table', { uTable: [c.eye[0] - far, c.eye[2] - far, c.eye[0] + far, c.eye[2] + c.eye[1]], uPad: [...v.pad, 0], uPadOn: v.padOn, uFade: [0.28 / c.eye[1], 0] });
+      use('table', { uTable: v.slab ?? [c.eye[0] - far, c.eye[2] - far, c.eye[0] + far, c.eye[2] + c.eye[1]], uPad: [...v.pad, 0], uPadOn: v.padOn, uFade: [v.slab ? 0 : 0.28 / c.eye[1], 0] });
       const g = new Float32Array(40);
       v.shine.slice(0, 10).forEach((l, i) => g.set(l, i * 4));
       gl.uniform4fv(p.table.at('uGlowAt[0]'), g);
@@ -333,18 +356,7 @@ export class Scene {
       four(t.lampVao, b.m);
     }
     gl.disable(gl.BLEND);
-
-    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, this.msaa!.fbo);
-    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, pic.fbo!);
-    gl.blitFramebuffer(0, 0, W, H, 0, 0, W, H, gl.COLOR_BUFFER_BIT, gl.NEAREST);
-    gl.bindTexture(gl.TEXTURE_2D, pic.t);
-    gl.generateMipmap(gl.TEXTURE_2D);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    gl.viewport(0, 0, W, H);
-    p.film.use();
-    p.film.set({ uPic: pic, uPx: [1 / W, 1 / H], uSeed: (this.n++ % 97) / 97, uBloom: v.bloom, uExpose: v.expose });
-    gl.bindVertexArray(this.none);
-    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.depthMask(true);
   }
   private plain: Plain | null = null;
   private kept: Board[] = [];

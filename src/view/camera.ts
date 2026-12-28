@@ -33,6 +33,8 @@ export interface Camera {
   half: number;
   wide: number;
   shift: [number, number];
+  /** How long one unit of the table is in the numbers of `cam`: 1, or less when it stands in somebody's room. */
+  unit: number;
 }
 export function camera(a: Aim, w: number, h: number): Camera {
   const eye = eyeOf(a);
@@ -50,7 +52,22 @@ export function camera(a: Aim, w: number, h: number): Camera {
   const [sx, sy] = a.shift;
   const col = (i: 0 | 1 | 2) => [x[i] * k - z[i] * sx, y[i] * f - z[i] * sy, z[i] * A, -z[i]];
   const cam = new Float32Array([...col(0), ...col(1), ...col(2), e[0] * k - e[2] * sx, e[1] * f - e[2] * sy, e[2] * A + B, -e[2]]);
-  return { cam, eye, right: x, up: y, forward: [-z[0], -z[1], -z[2]], half, wide: w / h, shift: [sx, sy] };
+  return { cam, eye, right: x, up: y, forward: [-z[0], -z[1], -z[2]], half, wide: w / h, shift: [sx, sy], unit: 1 };
+}
+/** Somebody else's camera, given by their matrices (column after column, as WebGL and three.js have them): `model` puts the table into their room. */
+export function cameraOf(projection: ArrayLike<number>, view: ArrayLike<number>, model: ArrayLike<number>): Camera {
+  const times = (a: ArrayLike<number>, b: ArrayLike<number>) => {
+    const m = new Float32Array(16);
+    for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) for (let k = 0; k < 4; k++) m[c * 4 + r] += a[k * 4 + r] * b[c * 4 + k];
+    return m;
+  };
+  const m = times(view, model);
+  const row = (r: number): V3 => [m[r], m[4 + r], m[8 + r]];
+  const [x, y, z] = [row(0), row(1), row(2)];
+  const s2 = dot(x, x);
+  const eye = [0, 1, 2].map((i) => -(x[i] * m[12] + y[i] * m[13] + z[i] * m[14]) / s2) as V3;
+  const back = unit(z);
+  return { cam: times(projection, m), eye, right: unit(x), up: unit(y), forward: [-back[0], -back[1], -back[2]], half: 1 / projection[5], wide: projection[5] / projection[0], shift: [-projection[8], -projection[9]], unit: Math.sqrt(s2) };
 }
 /** Where a point is in the picture: 0 to 1 from the left and from the top, and how far away it is. */
 export function project(c: Camera, p: V3): [number, number, number] {

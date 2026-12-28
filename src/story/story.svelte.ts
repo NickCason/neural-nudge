@@ -9,6 +9,7 @@ import { fit, lightsOf, type Pictures } from '../net/pictures';
 import { School } from '../net/school';
 import { type Aim, camera, type Camera, onTable, project } from '../view/camera';
 import { KINDS_OF_LIGHT, VARIANTS } from '../view/plain';
+import { FlatScene } from '../view/flat';
 import { LAMP, PLATE, Scene } from '../view/scene';
 import { closest, type Place, seenFrom, variantOf, way } from './flight';
 import { aimAt, dialsAt, newReader, newWriter, pose, SIGNED, smooth, stand, type Part, type Pose } from './poses';
@@ -26,6 +27,8 @@ export interface Term {
 export const ui = $state({
   live: false,
   failed: false,
+  /** No graphics card for us: the table is drawn flat, and nobody can fly down to the plain. */
+  flat: false,
   /** The handwriting is there; the book is there. */
   ready: false,
   book: false,
@@ -85,9 +88,9 @@ class Story {
   readonly writer = new Writer();
   pictures: Pictures | null = null;
   book: Book | null = null;
-  private school = new School();
+  private school = new School(() => new Worker(new URL('../net/teacher.ts', import.meta.url), { type: 'module' }));
 
-  private scene: Scene | null = null;
+  private scene: Scene | FlatScene | null = null;
   private canvas: HTMLCanvasElement | null = null;
   private poses: Pose[] = [];
   private view: Camera | null = null;
@@ -134,6 +137,10 @@ class Story {
   private tap: { id: number; x: number; y: number } | null = null;
   private going = false;
   private was = 0;
+  /** If pictures come too slowly, they get a little coarser: how fine they are (1 is the screen's own), and how long the last ones took. */
+  private fine = 1;
+  private took = 0.012;
+  private run = 0;
 
   /* ---------- the stage ---------- */
   /** Whoever makes the sounds hangs in here. */
@@ -142,8 +149,9 @@ class Story {
   lost: () => void = () => {};
 
   /** Each try gets a canvas of its own, and asks for another kind of card: one that has lost its card never gets it back. */
-  attach(canvas: HTMLCanvasElement, tries: number, part: (w: number, h: number, chapter: number) => Part) {
-    this.scene = new Scene(canvas, tries);
+  attach(canvas: HTMLCanvasElement, tries: number, flat: boolean, part: (w: number, h: number, chapter: number) => Part) {
+    this.scene = flat ? new FlatScene(canvas) : new Scene(canvas, tries);
+    ui.flat = flat;
     this.canvas = canvas;
     this.part = part;
     canvas.addEventListener('pointerdown', this.down);
@@ -345,8 +353,7 @@ class Story {
   /** The worker has sent new dials. */
   private news() {
     const { school } = this;
-    const c = this.homework[0]?.c ?? ui.at;
-    ui.seen[c] = school.n;
+    ui.seen[KIND.indexOf(school.kind)] = school.n;
     this.dirty = this.stale = true;
     if (this.homework.length && school.n >= this.homework[0].upto) {
       school.stop();
@@ -406,7 +413,7 @@ class Story {
       }
       if (this.fast || left <= 0) return true;
     }
-    if (!this.fast) return school.open;
+    if (!this.fast) return ui.held || !!this.beat || school.open;
     // not every picture is shown: one that changes more often than twice a second would only flicker
     if (ui.at === AT.writer) {
       writer.own();
@@ -512,7 +519,7 @@ class Story {
       const [x, z] = p;
       const [px, pz, half] = this.pad;
       if (c < AT.plate) shape = Math.hypot(x - clamp(Math.round(x), 0, c === AT.one ? 0 : 2), z) < 0.6 ? 'grab' : '';
-      else if (c === AT.plain) shape = this.flight ? '' : 'zoom-in';
+      else if (c === AT.plain) shape = this.flight || ui.flat ? '' : 'zoom-in';
       else if (c < AT.writer && Math.abs(x - px) < half && Math.abs(z - pz) < half) shape = 'crosshair';
       else if (c === AT.plate && Math.abs(x - 13.5) < 14.5 && Math.abs(z - 14) < 15) shape = 'crosshair';
     }
@@ -712,7 +719,7 @@ class Story {
   }
   /** A finger on the plain: down to the dial below it. */
   private visit(x: number, y: number) {
-    if (this.flight || !this.scene) return;
+    if (this.flight || !this.scene || ui.flat) return;
     const p = this.on(x, y);
     if (!p) return;
     const t = tile(this.tall!);
@@ -739,7 +746,7 @@ class Story {
   }
   /** To the very first dial. */
   home() {
-    if (ui.at !== AT.plain || this.trip) return;
+    if (ui.at !== AT.plain || this.trip || ui.flat) return;
     this.flight = null;
     this.fly({ copy: [0, 0], grid: 0, plate: FIRST, dial: 0, x: 0, z: 0, unit: 1 }, 0);
   }
@@ -781,6 +788,7 @@ class Story {
   wake() {
     if (this.going || !this.scene) return;
     this.going = true;
+    this.run = 0;
     this.was = performance.now();
     requestAnimationFrame(this.step);
   }
@@ -788,6 +796,13 @@ class Story {
     const real = clamp((now - this.was) / 1000, 0, 0.5);
     const dt = Math.min(real, 0.05);
     this.was = now;
+    if (++this.run > 4 && real < 0.3) {
+      this.took += (real - this.took) * 0.05;
+      if (this.took > 0.03 && this.fine > 0.6 && !ui.flat) {
+        this.fine *= 0.82;
+        this.took = 0.012;
+      }
+    }
     const { reader, writer } = this;
     let busy = !!this.drag;
 
@@ -874,8 +889,8 @@ class Story {
     }
     if (this.s > AT.writer) {
       this.facts(now);
-      if (!this.place || this.flight) this.time += dt;
-      if (!this.place) busy = true; // the light on the plain never rests
+      if ((!this.place || this.flight) && !calm()) this.time += dt;
+      if (!this.place && !ui.flat && !calm()) busy = true; // the light on the plain never rests
     }
 
     if (!this.scene) {
@@ -932,7 +947,7 @@ class Story {
     } else writer.board.threads = 0.5;
     const boards = this.origin[0] || this.origin[1] || s >= AT.writer + 0.17 ? [] : s > AT.deep ? [reader.board, writer.board] : [reader.board];
     scene!.draw({
-      w: size.w, h: size.h, dpr: Math.min(devicePixelRatio || 1, 2), camera: this.view, boards,
+      w: size.w, h: size.h, dpr: Math.min(devicePixelRatio || 1, 2) * this.fine, camera: this.view, boards,
       pad: [pad[0], pad[1], pad[2]], padOn: pad[3], shine, mirror: 0.1 * smooth((s - 3.5) * 2), bloom: 0.85, expose: 1.2,
       plain: over ? this.sky() : undefined,
     });
@@ -944,7 +959,7 @@ class Story {
     const u = this.s >= AT.plain ? 1 : Math.min(1, (Math.sqrt((a + b) ** 2 + 4 * a * b * (k - 1)) - (a + b)) / (2 * a * b));
     const far = Math.log(this.view!.eye[1] / 700) / Math.log(400);
     return {
-      origin: this.origin, reach: [(a / 2) * u, (b / 2) * u] as Two, time: this.time, pin: this.pin, city: smooth(far),
+      origin: this.origin, reach: [(a / 2) * u, (b / 2) * u] as Two, time: this.time, tile: tile(this.tall!), pin: this.pin, city: smooth(far),
       extra: [p.extra.rows, p.extra.tiles, p.extra.dials, this.s >= AT.plain ? 1 : 0] as [number, number, number, number],
     };
   }
@@ -1025,7 +1040,7 @@ class Story {
     return this.pad;
   }
   get error() {
-    return this.scene?.gl.getError() ?? -1;
+    return this.scene?.gl?.getError() ?? (ui.flat ? 0 : -1);
   }
   get plateAt() {
     return [...this.reader.board.plates.subarray(FIRST * PLATE, FIRST * PLATE + 3)];

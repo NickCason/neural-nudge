@@ -7,15 +7,18 @@ export class School {
   private w: Worker | null = null;
   private job = 0;
   private net: Net | null = null;
+  /** Who is being taught. */
+  kind: Kind = 'deep';
   /** Lessons are going on, or the last ones are still on their way. */
   open = false;
   n = 0;
   rate = 0;
   onnews: () => void = () => {};
 
-  constructor() {
+  /** `call` brings the worker with teacher.ts in it. */
+  constructor(call: () => Worker) {
     try {
-      this.w = new Worker(new URL('./teacher.ts', import.meta.url), { type: 'module' });
+      this.w = call();
       this.w.onmessage = (e: MessageEvent<News>) => this.news(e.data);
       this.w.onerror = () => {
         this.w = null;
@@ -33,6 +36,7 @@ export class School {
   }
   teach(kind: Kind, net: Net, n: number, rate: number, top: number) {
     this.net = net;
+    this.kind = kind;
     this.n = n;
     this.rate = rate;
     this.open = true;

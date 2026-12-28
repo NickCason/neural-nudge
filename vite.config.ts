@@ -15,9 +15,10 @@ export default defineConfig({
           VitePWA({
             registerType: 'autoUpdate',
             includeAssets: ['icon.svg'],
-            workbox: { globPatterns: ['**/*.{js,css,html,svg,png,webp,woff2}'], maximumFileSizeToCacheInBytes: 4e6 },
+            workbox: { globPatterns: ['**/*.{js,css,html,svg,png,webp,woff2,txt}'], globIgnores: ['**/og.*', '**/*512*', '**/*vietnamese*'], maximumFileSizeToCacheInBytes: 4e6, navigateFallback: 'index.html', cleanupOutdatedCaches: true },
             manifest: {
               name: 'NeuralNudge',
+              lang: 'en',
               short_name: 'NeuralNudge',
               description: 'What AI is, to touch: one dial that multiplies, then more of them, until they read your handwriting.',
               display: 'standalone',

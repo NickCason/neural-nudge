@@ -42,6 +42,6 @@
       <li>GPT-3: Brown and others, <a href="https://arxiv.org/abs/2005.14165">Language Models are Few-Shot Learners</a>, 2020. The paper says 175 billion; its table says 174.6.</li>
       <li>Typeface: <a href="https://www.recursive.design/">Recursive</a>.</li>
     </ul>
-    <p class="foot">NeuralNudge, by Nick Cason. <a href="https://github.com/NickCason/neural-nudge">How it is made</a>.{#if ui.failed} This browser did not let the page draw with WebGL2.{/if}</p>
+    <p class="foot">NeuralNudge, by Nick Cason. <a href="https://github.com/NickCason/neural-nudge">How it is made</a>.{#if ui.flat || ui.failed} This browser did not let the page draw with WebGL2, so the table is drawn flat here, and nobody can fly down to the plain.{/if}</p>
   </div>
 </dialog>

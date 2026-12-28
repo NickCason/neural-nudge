@@ -19,6 +19,8 @@ export interface PlainLook {
   /** A copy whose picture stays, and which one that is. */
   pin: [number, number, number];
   time: number;
+  /** Left edge, rear edge and size of the first copy. */
+  tile: { x: number; z: number; w: number; d: number };
   /** 0 close by, 1 when it is seen as a whole: light falls on it in waves, and the lamps are drawn as bright as the eye would see them at night. */
   city: number;
 }

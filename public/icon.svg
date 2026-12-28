@@ -1,9 +1,8 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <rect width="512" height="512" fill="#0e2420"/>
-  <line x1="120" y1="170" x2="372" y2="256" stroke="#ffd447" stroke-width="30" stroke-linecap="round"/>
-  <line x1="120" y1="342" x2="372" y2="256" stroke="#ff7eb3" stroke-width="14" stroke-linecap="round"/>
-  <circle cx="120" cy="170" r="34" fill="#0e2420" stroke="#9ab3a8" stroke-width="10"/>
-  <circle cx="120" cy="342" r="34" fill="#0e2420" stroke="#9ab3a8" stroke-width="10"/>
-  <circle cx="372" cy="256" r="62" fill="#081714" stroke="#f3f6ec" stroke-width="14"/>
-  <path d="M344,278 C366,278 378,234 400,234" fill="none" stroke="#f3f6ec" stroke-width="10" stroke-linecap="round"/>
+  <defs><linearGradient id="m" x1=".15" y1=".1" x2=".85" y2=".9"><stop offset="0" stop-color="#d6dae2"/><stop offset=".38" stop-color="#4c5058"/><stop offset=".62" stop-color="#4c5058"/><stop offset="1" stop-color="#d6dae2"/></linearGradient><radialGradient id="g"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#ffd98f"/></radialGradient></defs>
+  <rect width="512" height="512" fill="#08080a"/>
+  <path d="M126.6 448.6A232 232 0 1 1 385.4 448.6" fill="none" stroke="#3a3b40" stroke-width="26"/>
+  <path d="M256.0 24.0A232 232 0 0 1 488.0 258.4" fill="none" stroke="#ffb84f" stroke-width="26"/>
+  <circle cx="256" cy="256" r="164" fill="#1b1411" stroke="url(#m)" stroke-width="68"/>
+  <polygon points="286.8,163.0 339.4,204.6 353.0,270.2 321.1,329.2 258.8,354.0 195.2,332.9 160.0,275.8 169.7,209.5 219.8,164.9" fill="url(#g)"/>
 </svg>

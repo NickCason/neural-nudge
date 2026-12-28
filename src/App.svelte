@@ -67,13 +67,15 @@
   }
 
   const wanted = () => DIALS.indexOf(+location.hash.slice(1).replace(/\D/g, ''));
+  let started = false;
   async function open(on: HTMLCanvasElement, n: number) {
     await Promise.race([document.fonts.load('600 40px "Recursive Variable"'), new Promise((r) => setTimeout(r, 1500))]);
     await new Promise((r) => requestAnimationFrame(() => setTimeout(r, n * 250))); // the words first: asking for the card can take seconds
     if (on !== canvas) return;
     try {
-      story.attach(on, n, part);
-      if (n === 0 && wanted() > 0) story.go(wanted());
+      story.attach(on, n, n > 2, part);
+      if (!started && wanted() > 0) story.go(wanted());
+      started = true;
     } catch (e) {
       console.warn(e);
       again();
@@ -81,7 +83,7 @@
   }
   function again() {
     story.detach();
-    if (tries < 3) tries++;
+    if (tries < 3) tries++; // the last one is drawn flat, without a card
     else ui.failed = true;
   }
   $effect(() => {
@@ -135,14 +137,13 @@
 
 <div class="shade" class:on={ui.live && ui.at >= AT.writer} class:full={ui.down}></div>
 
-<!-- the same dials for the keyboard and for those who do not see the scene -->
-{#if ui.live && !ui.moving && ui.at <= AT.three}
-  {#each ui.grips as [x, y, r], i}
-    <input class="grip" type="range" min="-1" max="1" step="0.01" value={ui.turned[i]} aria-label={ui.at === AT.one ? 'The dial' : `Dial ${i + 1} of 3`} aria-valuetext={`${two(ui.turned[i])}; the lamp is at ${two(ui.out)}, it should be at ${two(ui.at === AT.one ? 0.48 : CARDS[ui.card].wish)}`} style={`left:${x}px;top:${y}px;width:${2 * r}px;height:${2 * r}px`} oninput={(e) => story.turn(i, +e.currentTarget.value)} />
-  {/each}
-{/if}
-
 <main class:deep={ui.at === AT.deep} class:plain={ui.at === AT.plain}>
+  <!-- the same dials for the keyboard and for those who do not see the scene -->
+  {#if ui.live && !ui.moving && ui.at <= AT.three}
+    {#each ui.grips as [x, y, r], i}
+      <input class="grip" type="range" min="-1" max="1" step="0.01" value={ui.turned[i]} aria-label={ui.at === AT.one ? 'The dial' : `Dial ${i + 1} of 3`} aria-valuetext={`${two(ui.turned[i])}; the lamp is at ${two(ui.out)}, it should be at ${two(ui.at === AT.one ? 0.48 : CARDS[ui.card].wish)}`} style={`left:${x}px;top:${y}px;width:${2 * r}px;height:${2 * r}px`} oninput={(e) => story.turn(i, +e.currentTarget.value)} />
+    {/each}
+  {/if}
   <div class="col">
   <div class="say">
     <h1><b>{num(ui.dials)}</b> {ui.dials === 1 ? 'dial' : 'dials'}</h1>
@@ -186,7 +187,7 @@
       {#if ui.at === AT.plain && !ui.moving}
         {#if ui.down}<button class="next" class:now={!ui.spot?.home} onclick={() => story.surface()} disabled={ui.flying}>Back up</button>{/if}
         {#if ui.spot?.home}<button class="next now" onclick={() => (about = true)}>What engineers call it</button>{/if}
-        {#if !ui.spot?.home}<button class="next" class:now={!ui.down} onclick={() => story.home()} disabled={ui.flying}>My first dial</button>{/if}
+        {#if !ui.spot?.home && !ui.flat}<button class="next" class:now={!ui.down} onclick={() => story.home()} disabled={ui.flying}>My first dial</button>{/if}
       {/if}
       {#if ui.at < DIALS.length - 1}
         <button class="next" class:now={ui.done[ui.at]} onclick={() => go(ui.at + 1)}>{#if ui.at === AT.writer}175 billion<span class="unseen"> dials</span>{:else}{num(DIALS[ui.at + 1])} dials{/if}</button>
