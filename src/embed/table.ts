@@ -74,6 +74,20 @@ export class NeuralTable {
     };
     this.lay(3);
     this.judge();
+    this.settle();
+  }
+  /** The first picture is already the one that stays, always the same: a host can lay a still of it there until the part is built, and nothing jumps. */
+  private settle() {
+    const { reader } = this;
+    reader.light.set(reader.want);
+    for (let k = 0; k < 40; k++) this.stand();
+    reader.write(AT.deep, DIALS[AT.deep], 1, true);
+    this.dirty = false;
+  }
+  /** Puts plates and lamps where they belong and works out how bright every lamp is. */
+  private stand() {
+    stand(this.reader.board, this.poses, AT.deep, DIALS[AT.deep]);
+    this.reader.lamps(AT.deep, DIALS[AT.deep], this.mine ? 0 : 1, (d) => (d === this.shown % 10 ? 1 : 0));
   }
   static async set(gl: WebGL2RenderingContext, o: TableOptions): Promise<NeuralTable> {
     const base = o.base.replace(/\/?$/, '/');
@@ -296,8 +310,7 @@ export class NeuralTable {
   draw(camera: { projection: Matrix; view: Matrix; model: Matrix }, w: number, h: number, dpr = 1) {
     const { reader, unit: u, scene } = this;
     const b = reader.board;
-    stand(b, this.poses, AT.deep, DIALS[AT.deep]);
-    reader.lamps(AT.deep, DIALS[AT.deep], this.mine ? 0 : 1, (d) => (d === this.shown % 10 ? 1 : 0));
+    this.stand();
     const own = this.mine && this.pen.some((v) => v > 0);
     for (let q = 0; q < this.ink.length; q++) this.ink[q] = 255 * (own ? Math.min(1, this.pen[q]) : reader.light[Math.floor(q / (INK * 5)) * 28 + Math.floor((q % INK) / 5)]);
     scene.ink(this.ink);
