@@ -137,10 +137,13 @@ class Story {
   private tap: { id: number; x: number; y: number } | null = null;
   private going = false;
   private was = 0;
-  /** If pictures come too slowly, they get a little coarser: how fine they are (1 is the screen's own), and how long the last ones took. */
+  /**
+   * If pictures come too slowly, they get a little coarser. If that does not help, it is not the card's fault (a phone that
+   * saves its battery, say), and they are made as fine as before. `fine` is 1 for the screen's own; the rest is the count.
+   */
   private fine = 1;
-  private took = 0.012;
   private run = 0;
+  private pace = { n: 0, sum: 0, before: 0, settled: false };
 
   /* ---------- the stage ---------- */
   /** Whoever makes the sounds hangs in here. */
@@ -207,10 +210,9 @@ class Story {
     else this.aim = null;
     this.wake();
   };
-  /** The handwriting has arrived. */
-  give(p: Pictures) {
-    this.pictures = p;
-    this.school.send({ do: 'pictures', from: p.from, which: p.which, bright: p.bright });
+  /** Fetches the handwriting. */
+  async fetch(url: string) {
+    this.pictures = await this.school.pictures(url);
     ui.ready = true;
     this.lay(3);
     this.wake();
@@ -260,6 +262,7 @@ class Story {
     this.trip = { from: this.s, to, t: 0, len: calm() ? 0.001 : Math.min(5.6, 1 + 0.6 * far) };
     ui.moving = true;
     this.stale = true;
+    if (to === AT.plain) for (let i = 0; i < 3; i++) this.scene?.warm();
     this.judge();
     this.wake();
   }
@@ -811,11 +814,19 @@ class Story {
     const real = clamp((now - this.was) / 1000, 0, 0.5);
     const dt = Math.min(real, 0.05);
     this.was = now;
-    if (++this.run > 4 && real < 0.3) {
-      this.took += (real - this.took) * 0.05;
-      if (this.took > 0.03 && this.fine > 0.6 && !ui.flat) {
-        this.fine *= 0.82;
-        this.took = 0.012;
+    if (++this.run > 6 && real < 0.2 && !ui.flat && !this.pace.settled) {
+      const p = this.pace;
+      p.sum += real;
+      if (++p.n >= 45) {
+        const took = p.sum / p.n;
+        p.n = p.sum = 0;
+        if (p.before && took > p.before * 0.88) {
+          this.fine /= 0.82;
+          p.settled = true;
+        } else if (took > 0.027 && this.fine > 0.6) {
+          p.before = took;
+          this.fine *= 0.82;
+        } else p.before = 0;
       }
     }
     const { reader, writer } = this;
@@ -828,6 +839,9 @@ class Story {
       if (m.t >= 1) {
         this.trip = null;
         ui.moving = false;
+        // In this moment nothing moves and the visitor reads: some browsers stand still while the card builds a program.
+        // So the four of the plain are built one by one, at every arrival the next.
+        setTimeout(() => this.scene?.warm(), 60);
       }
       const n = dialsAt(this.s);
       if (n !== ui.dials) ui.dials = n;

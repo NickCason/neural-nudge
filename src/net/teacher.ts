@@ -1,9 +1,11 @@
 /** Gives one lesson after the other, away from the page, so that the page stays smooth while thousands of them go by. */
+import { ACROSS, LEARN, LETTERS, TEST } from '../data/sheet';
 import { Book, lesson, type Kind } from './lesson';
 import { Net } from './net';
 import { Pictures } from './pictures';
 
 export type Order =
+  | { do: 'fetch'; url: string }
   | { do: 'pictures'; from: Uint32Array; which: Uint16Array; bright: Float32Array }
   | { do: 'book'; letters: Uint8Array }
   | { do: 'teach'; job: number; kind: Kind; sizes: number[]; dials: Float32Array[]; n: number; rate: number; top: number }
@@ -15,6 +17,10 @@ export interface News {
   rate: number;
   dials: Float32Array[];
   done: boolean;
+}
+/** The handwriting, unpacked; null if this browser cannot do that here. */
+export interface Unpacked {
+  pictures: { from: Uint32Array; which: Uint16Array; bright: Float32Array } | null;
 }
 
 let pictures: Pictures | null = null;
@@ -57,8 +63,26 @@ function run() {
   }
   setTimeout(run, owed >= 1 ? 0 : 4);
 }
+/** Unpacks the sheet of handwriting here: on the page it would stand still for a third of a second. */
+async function unpack(url: string) {
+  let answer: Unpacked = { pictures: null };
+  try {
+    const b = await createImageBitmap(await (await fetch(url)).blob());
+    const c = new OffscreenCanvas(b.width, b.height);
+    const x = c.getContext('2d', { willReadFrequently: true })!;
+    x.drawImage(b, 0, 0);
+    pictures = Pictures.cut(x.getImageData(0, 0, b.width, b.height).data, b.width, LEARN + TEST + LETTERS, ACROSS);
+    // some browsers hand over an empty picture without a word
+    if (pictures.which.length > 200_000) answer = { pictures: { from: pictures.from.slice(), which: pictures.which.slice(), bright: pictures.bright.slice() } };
+  } catch {
+    // then the page does it itself
+  }
+  const p = answer.pictures;
+  (self as unknown as Worker).postMessage(answer, p ? [p.from.buffer, p.which.buffer, p.bright.buffer] : []);
+}
 self.onmessage = (e: MessageEvent<Order>) => {
   const m = e.data;
+  if (m.do === 'fetch') void unpack(m.url);
   if (m.do === 'pictures') pictures = new Pictures(m.from, m.which, m.bright);
   if (m.do === 'book') book = new Book(m.letters);
   if (m.do === 'back') spare = m.dials;

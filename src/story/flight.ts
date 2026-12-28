@@ -1,6 +1,6 @@
 /** Over the plain: which dial lies under a finger, what it is set to, and the way down to it. */
 import { type Aim, between, type V3 } from '../view/camera';
-import { VARIANTS } from '../view/plain';
+import { stir, VARIANTS } from '../view/plain';
 import { type Grid, placeOf, tile } from './table';
 
 /** One dial of the 175 billion. */
@@ -35,12 +35,6 @@ export function closest(gs: Grid[], copy: [number, number], x: number, z: number
   return best!;
 }
 
-/** The same shuffling as in the shader, so that both know which picture lies under which copy. */
-const stir = (a: number) => {
-  a = Math.imul(a ^ (a >>> 16), 0x45d9f3b) >>> 0;
-  a = Math.imul(a ^ (a >>> 16), 0x45d9f3b) >>> 0;
-  return (a ^ (a >>> 16)) >>> 0;
-};
 export function variantOf(copy: [number, number], time: number): number {
   const id = stir((Math.imul(copy[0], 73856093) ^ Math.imul(copy[1], 19349663)) >>> 0);
   const n = time * (0.17 + (0.12 * ((id >>> 10) & 255)) / 256) + ((id & 1023) / 1024) * 7;

@@ -13,8 +13,10 @@ export class Pulse {
   private next = 0;
   private sync: WebGLSync | null = null;
 
+  private dot: WebGLRenderbuffer;
+
   constructor(private gl: WebGL2RenderingContext) {
-    const dot = gl.createRenderbuffer()!;
+    const dot = (this.dot = gl.createRenderbuffer()!);
     this.eye = gl.createFramebuffer()!;
     this.buf = gl.createBuffer()!;
     gl.bindRenderbuffer(gl.RENDERBUFFER, dot);
@@ -56,6 +58,14 @@ export class Pulse {
     gl.flush();
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     return true;
+  }
+  dispose() {
+    const { gl } = this;
+    if (this.sync) gl.deleteSync(this.sync);
+    this.sync = null;
+    gl.deleteFramebuffer(this.eye);
+    gl.deleteRenderbuffer(this.dot);
+    gl.deleteBuffer(this.buf);
   }
   /** Something is still to be looked at. */
   get waiting() {

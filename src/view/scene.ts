@@ -3,7 +3,7 @@
  * lamp is, and where. One unit is one dial of the first network.
  */
 import type { Camera } from './camera';
-import { context, drop, FULL, KINDS, program, texture, type Program, type Tex } from './gl';
+import { buildGently, builtAll, context, drop, forget, FULL, keep, KINDS, program, texture, type Program, type Tex, type Turn } from './gl';
 import { Plain, type PlainFacts, type PlainLook } from './plain';
 import { Pulse } from './pulse';
 import * as S from './shaders';
@@ -110,23 +110,35 @@ export class Scene {
   private pulse: Pulse;
 
   /** On a canvas of its own (`first`: which kind of card to ask for first), or as a guest, with somebody else's context. */
-  constructor(on: HTMLCanvasElement | WebGL2RenderingContext, first = 0) {
+  constructor(on: HTMLCanvasElement | WebGL2RenderingContext, first = 0, turn?: Turn) {
+    const guest = 'canvas' in on;
     let gl: WebGL2RenderingContext | null = 'canvas' in on ? on : null;
     if (!('canvas' in on)) for (let i = 0; i < KINDS.length && !gl; i++) gl = context(on, KINDS[(first + i) % KINDS.length]);
     if (!gl) throw new Error('no WebGL2');
     this.gl = gl;
-    const make = (n: string, v: string, f: string) => (this.p[n] = program(gl, v, f, n));
+    if (guest) gl.getExtension('EXT_color_buffer_float') ?? gl.getExtension('EXT_color_buffer_half_float');
+    const back = guest ? keep(gl) : () => {};
+    const todo: (() => Program)[] = [];
+    const make = (n: string, v: string, f: string) => {
+      const go = () => (this.p[n] = program(gl, v, f, n));
+      if (guest) todo.push(go);
+      else go();
+    };
     make('table', S.TABLE_VS, S.TABLE_FS);
     make('plate', S.PLATE_VS, S.PLATE_FS);
     make('thread', S.THREAD_VS, S.THREAD_FS);
     make('stem', S.STEM_VS, S.STEM_FS);
     make('lamp', S.LAMP_VS, S.LAMP_FS);
-    make('film', FULL, S.FILM);
+    if (!guest) make('film', FULL, S.FILM); // a guest leaves the photograph to the host
     this.none = gl.createVertexArray()!;
     this.inkTex = texture(gl, INK, INK, { format: gl.R8, target: false });
     this.signTex = this.signs();
     this.pulse = new Pulse(gl);
+    back();
+    this.build = () => (guest ? buildGently(gl, todo, turn) : builtAll(Object.values(this.p)));
   }
+  private build: () => Promise<void>;
+  private building: Promise<void> | null = null;
   /** What stands on the lamps: ten digits, then the letters, then a sign for the space between words. */
   private signs(): Tex {
     const { gl } = this;
@@ -363,6 +375,11 @@ export class Scene {
   }
   private plain: Plain | null = null;
   private kept: Board[] = [];
+  /** Lets the card build the next program of the plain while the visitor is still busy with something else: later they would hold up the flight. */
+  warm() {
+    this.plain ??= new Plain(this.gl);
+    return this.plain.prepare();
+  }
   /** Before one can see the plain: what it is a plain of. The boards are the reader and the writer. */
   learn(f: PlainFacts, boards: Board[]) {
     this.plain ??= new Plain(this.gl);
@@ -373,6 +390,41 @@ export class Scene {
       return t.dials;
     });
     this.plain.learn(f, a, b, this.none);
+  }
+  /** Resolves when the card has built all programs. Before that the first picture would hold everybody up. */
+  get built(): Promise<void> {
+    return (this.building ??= this.build());
+  }
+  /** What it holds on the card, in bytes. */
+  get holds() {
+    let n = this.inkTex.bytes + this.signTex.bytes + (this.pic?.bytes ?? 0);
+    for (const t of this.held.values()) n += t.dials.bytes + t.lights.bytes + t.which.bytes + t.plates.bytes + t.lampAt.bytes;
+    return n;
+  }
+  /** Gives everything back to the card. */
+  dispose() {
+    const { gl } = this;
+    for (const t of this.held.values()) {
+      drop(gl, t.dials, t.lights, t.which, t.plates, t.lampAt);
+      gl.deleteVertexArray(t.plateVao);
+      gl.deleteVertexArray(t.lampVao);
+      gl.deleteBuffer(t.plateBuf);
+      gl.deleteBuffer(t.lampBuf);
+    }
+    this.held.clear();
+    drop(gl, this.pic, this.inkTex, this.signTex);
+    if (this.msaa) {
+      gl.deleteFramebuffer(this.msaa.fbo);
+      gl.deleteRenderbuffer(this.msaa.rb);
+    }
+    this.pic = this.msaa = null;
+    gl.deleteVertexArray(this.none);
+    forget(gl, Object.values(this.p));
+    this.p = {};
+    this.plain?.dispose();
+    this.plain = null;
+    this.pulse.dispose();
+    this.size = '';
   }
   /** A dot is still on its way back from the card. */
   get waiting() {

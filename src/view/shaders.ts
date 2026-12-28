@@ -28,51 +28,51 @@ void main(){
  */
 const DIAL = `
 float across(vec2 n,vec2 jx,vec2 jy){ return max(1e-5,length(vec2(dot(n,jx),dot(n,jy)))); }
-float inside(vec2 p,float r,vec2 jx,vec2 jy){ float d=length(p); return clamp((r-d)/across(p/max(d,1e-5),jx,jy)+.5,0.,1.); }
 float grain(float x){ float i=floor(x), f=fract(x); return mix(fract(sin(i*91.7)*437.3),fract(sin((i+1.)*91.7)*437.3),f*f*(3.-2.*f)); }
-// a softbox on the left behind, a fainter one on the right: what polished edges and glass show of the room
-vec3 room(vec3 r){ float a=smoothstep(.10,.0,abs(r.x+.46))*smoothstep(.62,.30,abs(r.y+.42)), b=smoothstep(.16,.02,abs(r.x-.62))*smoothstep(.5,.2,abs(r.y+.05)); return vec3(.92,.96,1.)*a*1.0+vec3(.55,.66,.85)*b*.35+vec3(.012,.013,.016)*(.4+.6*max(0.,-r.y)); }
-// metal turned on a lathe: its scratches run in circles, so a light becomes two bright wedges
-vec3 lathe(vec2 p,vec3 V,vec3 L,vec3 c,float sharp){ float d=max(length(p),1e-4); vec3 H=normalize(L+V); vec2 t=vec2(-p.y,p.x)/d; float h=dot(H.xy,t), q=dot(H.xy,p/d); return c*exp(-h*h*sharp)*exp(-q*q*3.2); }
+// a softbox on the left behind, a fainter one on the right: what the front glass shows of the room
+vec3 room(vec3 r){ float a=smoothstep(.10,.0,abs(r.x+.46))*smoothstep(.62,.30,abs(r.y+.42)), b=smoothstep(.16,.02,abs(r.x-.62))*smoothstep(.5,.2,abs(r.y+.05)); return vec3(.92,.96,1.)*a+vec3(.55,.66,.85)*b*.35+vec3(.012,.013,.016)*(.4+.6*max(0.,-r.y)); }
+// metal turned on a lathe: its scratches run in circles, so a light becomes two bright wedges. n: straight out from the middle
+float wedge(vec2 n,vec3 V,vec3 L,float sharp){ vec2 h=normalize(L+V).xy; float t=h.y*n.x-h.x*n.y, q=dot(h,n); return exp(-t*t*sharp-q*q*3.2); }
+// how much of a pixel lies inside a circle: at one depth the edge is equally wide for all of them, so it is worked out once
+#define IN(R) clamp(((R)-d)*e+.5,0.,1.)
+#define INQ(R) clamp(((R)-dq)*eq+.5,0.,1.)
+float five(float x){ x=max(0.,x); float y=x*x; return y*y*x; }
+float eight(float x){ x=max(0.,x); x*=x; x*=x; return x*x; }
 vec3 dial(vec2 f,float v,float x,float flash,vec3 V,vec2 jx,vec2 jy,vec3 toLamp,float glow){
-  float a=min(abs(v),1.), px=max(length(jx),length(jy)); vec3 col=tint(v); vec2 k=V.xy/max(V.z,.22);
-  float d=length(f), an=atan(f.x,-f.y), full=2.55, turn=clamp(v,-1.,1.)*full;
+  float a=min(abs(v),1.), px=max(length(jx),length(jy)), way=v>=0.?1.:-1., some=step(.002,a); vec3 col=tint(v); vec2 k=V.xy/max(V.z,.22);
+  float d=length(f); vec2 n=f/max(d,1e-4); float e=1./across(n,jx,jy), an=atan(f.x,-f.y); const float FULLWAY=2.55; float turn=a*FULLWAY;
   // the slab of black glass, with a tick for every tenth
-  vec3 R=reflect(-V,vec3(0.,0.,1.)); vec3 c=vec3(.0040,.0044,.0056)+room(R)*.007;
-  float ti=an/full*10., tn=round(ti), tw=abs(ti-tn)*full/10.*d; float big=step(.5,1.-abs(tn-10.*sign(tn)*step(5.5,abs(tn)))) ; big=(abs(tn)<.5||abs(tn)>9.5)?1.:0.;
-  float tick=step(abs(tn),10.5)*clamp((mix(.0022,.0036,big)-tw)/across(vec2(-f.y,f.x)/max(d,1e-4),jx,jy)+.5,0.,1.)*inside(f,mix(.462,.474,big),jx,jy)*(1.-inside(f,.444,jx,jy)); c+=vec3(.30,.29,.27)*tick*mix(.55,1.,big);
+  vec3 c=vec3(.0041,.0045,.0057);
+  float ti=an/FULLWAY*10., tn=round(ti), big=(abs(tn)<.5||abs(tn)>9.5)?1.:0.;
+  float tick=step(abs(tn),10.5)*clamp((mix(.0022,.0036,big)-abs(ti-tn)*FULLWAY*.1*d)/across(vec2(-n.y,n.x),jx,jy)+.5,0.,1.)*IN(mix(.462,.474,big))*(1.-IN(.444)); c+=vec3(.30,.29,.27)*tick*mix(.55,1.,big);
   // the groove round the ring; on its floor a line of light that shows how far the dial is turned
-  float gap=inside(f,.430,jx,jy); vec3 g=vec3(.0012); vec2 q=f-k*.030; float dq=length(q), aq=atan(q.x,-q.y);
-  float lane=inside(q,.421,jx,jy)*(1.-inside(q,.393,jx,jy)); float pa=across(vec2(-q.y,q.x)/max(dq,1e-4),jx,jy)/max(dq,1e-4);
-  float on=clamp((min(aq,turn>=0.?1e3:0.)-min(turn,0.))/pa+.5,0.,1.); on=turn>=0.?clamp(aq/pa+.5,0.,1.)*clamp((turn-aq)/pa+.5,0.,1.):clamp(-aq/pa+.5,0.,1.)*clamp((aq-turn)/pa+.5,0.,1.);
-  g+=vec3(.020,.021,.024)*lane*clamp((full-abs(aq))/pa+.5,0.,1.); float softq=turn>=0.?smoothstep(-.10,.12,aq)*smoothstep(-.10,.12,turn-aq):smoothstep(-.10,.12,-aq)*smoothstep(-.10,.12,aq-turn); g+=col*lane*on*(1.15+.5*flash)+col*softq*.10*step(.002,a)*(1.-lane*on);
-  c=mix(c,g,gap); c+=vec3(.13,.135,.15)*(inside(f,.433,jx,jy)-inside(f,.429,jx,jy))*(.35+.65*max(0.,dot(f/max(d,1e-4),vec2(.45,.89))));
-  float soft_=turn>=0.?smoothstep(-.16,.10,an)*smoothstep(-.16,.10,turn-an):smoothstep(-.16,.10,-an)*smoothstep(-.16,.10,an-turn); c+=col*soft_*exp(-max(0.,d-.430)*38.)*step(.430,d)*.085*step(.002,a); // and shines a little onto the glass
+  vec2 q=f-k*.030; float dq=length(q); vec2 nq=q/max(dq,1e-4); float eq=1./across(nq,jx,jy), pa=across(vec2(-nq.y,nq.x),jx,jy)/max(dq,1e-4), aq=atan(q.x,-q.y), A=aq*way;
+  float lane=INQ(.421)*(1.-INQ(.393)), on=clamp(A/pa+.5,0.,1.)*clamp((turn-A)/pa+.5,0.,1.), soft_=smoothstep(-.10,.12,A)*smoothstep(-.10,.12,turn-A)*some;
+  vec3 g=vec3(.0012)+vec3(.020,.021,.024)*lane*clamp((FULLWAY-abs(aq))/pa+.5,0.,1.)+col*lane*on*(1.15+.5*flash)+col*soft_*.10*(1.-lane*on);
+  c=mix(c,g,IN(.430)); c+=vec3(.13,.135,.15)*(IN(.433)-IN(.429))*(.35+.65*max(0.,dot(n,vec2(.45,.89))));
+  float B=an*way; c+=col*smoothstep(-.16,.10,B)*smoothstep(-.16,.10,turn-B)*exp(-max(0.,d-.430)*38.)*step(.430,d)*.085*some; // and shines a little onto the glass
   // the ring one turns: notches at the rim, a polished edge, a brushed top with a white line
-  float rim=inside(f,.378,jx,jy); if(rim>0.){
-    float fine=clamp(.010/px,0.,1.); float notch=.5+.5*sin((an-turn)*72.); vec2 n=f/max(d,1e-4);
-    vec3 side=vec3(.016,.017,.019)*(.5+1.1*max(0.,dot(n,normalize(vec2(-.55,-.83)))))*mix(1.,.35+1.3*notch,fine)+col*on*.05*notch;
-    vec3 body=side; float top=inside(f,.352,jx,jy);
-    vec3 br=vec3(.0105,.0110,.0125)*(1.+.30*fine*(grain(d*420.)-.5)); vec3 L1=normalize(vec3(-.50,-.72,.62)), L2=normalize(vec3(.78,.10,.60));
-    br+=lathe(f,V,L1,vec3(.30,.315,.34),62.)*(1.+.5*fine*(grain(d*310.)-.5))+lathe(f,V,L2,vec3(.050,.060,.080),46.)+lathe(f,V,toLamp,vec3(1.,.66,.34)*glow*.06,30.);
+  float rim=IN(.378); if(rim>0.){
+    float fine=clamp(.010/px,0.,1.), top=IN(.352), notch=.5+.5*sin((an-turn*way)*72.);
+    vec3 body=vec3(.016,.017,.019)*(.5+1.1*max(0.,dot(n,vec2(-.5524,-.8336))))*mix(1.,.35+1.3*notch,fine)+col*on*.05*notch;
+    vec3 br=vec3(.0105,.0110,.0125)*(1.+.30*fine*(grain(d*420.)-.5))+vec3(.30,.315,.34)*wedge(n,V,vec3(-.4657,-.6707,.5775),62.)*(1.+.5*fine*(grain(d*310.)-.5))+vec3(.050,.060,.080)*wedge(n,V,vec3(.7885,.1011,.6066),46.)+vec3(1.,.66,.34)*(glow*.06*wedge(n,V,toLamp,30.));
     body=mix(body,br,top);
     // edges cut with a diamond: thin, bright, and brightest where they face a light
-    float e1=top-inside(f,.3485,jx,jy), e2=inside(f,.2475,jx,jy)-inside(f,.2415,jx,jy); float s1=.10+1.0*pow(max(0.,dot(n,normalize(vec2(-.50,-.86)))),5.)+.32*pow(max(0.,dot(n,normalize(vec2(.90,.10)))),8.)+glow*.5*pow(max(0.,dot(n,normalize(toLamp.xy+1e-4))),6.), s2=.10+.95*pow(max(0.,dot(n,normalize(vec2(.50,.86)))),5.)+.3*pow(max(0.,dot(n,normalize(vec2(-.9,.1)))),8.);
-    body+=vec3(.86,.90,.98)*(e1*s1+e2*s2)*.62;
-    vec2 m=vec2(sin(turn),-cos(turn)); float along=dot(f,m), pm=across(vec2(-m.y,m.x),jx,jy); float mark=clamp((.0085-abs(dot(f,vec2(-m.y,m.x))))/pm+.5,0.,1.)*smoothstep(.262,.262+px,along)*smoothstep(.338,.338-px,along); body=mix(body,vec3(.95,.91,.84)*.80,mark);
+    float s1=.10+five(dot(n,vec2(-.5026,-.8645)))+.32*eight(dot(n,vec2(.9939,.1104)))+glow*.5*five(dot(n,normalize(toLamp.xy+1e-4))), s2=.10+.95*five(dot(n,vec2(.5026,.8645)))+.3*eight(dot(n,vec2(-.9939,.1104)));
+    body+=vec3(.86,.90,.98)*(((top-IN(.3485))*s1+(IN(.2475)-IN(.2415))*s2)*.62);
+    vec2 m=vec2(sin(turn)*way,-cos(turn)); float along=dot(f,m), mark=clamp((.0085-abs(f.y*m.x-f.x*m.y))/across(vec2(-m.y,m.x),jx,jy)+.5,0.,1.)*smoothstep(.262,.262+px,along)*smoothstep(.338,.338-px,along); body=mix(body,vec3(.76,.728,.672),mark);
     // down the barrel to the iris
-    float hole=inside(f,.2415,jx,jy); if(hole>0.){
-      const float R1=.200, DEEP=.105; vec2 qi=f-k*DEEP; float r=R1*sqrt(a); vec3 lit=mix(col,WHITE,.18)*x; // the open area is the value
-      float di=length(qi); vec3 wall=vec3(.0036,.0038,.0045); vec2 qw=f-k*DEEP*.5; float w=length(qw); vec2 nw=qw/max(w,1e-4); wall*=.6+1.4*max(0.,dot(nw,vec2(.45,.89)))*(.6+.4*sin(w*460.)*fine); wall+=lit*a*.22*smoothstep(.27,.19,w);
-      // nine blades; each lies over the one before it, all the way round
-      float worst=-1e3, own=0., next_=0.; vec2 bn=vec2(1.,0.); float swing=.55-1.25*sqrt(a);
-      vec2 u0=vec2(cos(swing),sin(swing)); float s0=dot(qi,u0)-r, s=s0; vec2 un=u0; const mat2 step_=mat2(.7660444,.6427876,-.6427876,.7660444);
-      for(int i=0;i<9;i++){ vec2 u1=i==8?u0:step_*un; float s_1=dot(qi,u1)-r; if(s>worst) worst=s; if(s>0.&&s_1<=0.){ own=s; next_=-s_1; bn=un; } s=s_1; un=u1; }
-      vec3 blade=vec3(.0105,.0110,.0125)*(.55+1.5*pow(max(0.,dot(bn,normalize(vec2(-.62,-.78)))),2.)+.5*max(0.,dot(bn,vec2(.8,.6)))); blade*=1.-.62*exp(-next_*46.); blade+=vec3(.05,.052,.058)*smoothstep(px*1.6,0.,own)*step(.002,a); blade+=lit*exp(-max(0.,worst)*30.)*.085*step(.002,a);
-      float open=clamp(.5-worst/px,0.,1.)*step(.0015,a); vec3 light=mix(col,WHITE,.10+.55*exp(-di*di*150.))*x*(.95+1.25*exp(-di*di*110.))+col*flash*.6; vec3 in_=mix(blade,light,open);
-      in_=mix(wall,in_,inside(qi,R1+.004,jx,jy));
+    float hole=IN(.2415); if(hole>0.){
+      const float R1=.200, DEEP=.105; float root=sqrt(a), r=R1*root; vec3 lit=mix(col,WHITE,.18)*x; // the open area is the value
+      vec2 qw=f-k*DEEP*.5; float w=length(qw); vec3 wall=vec3(.0036,.0038,.0045)*(.6+1.4*max(0.,dot(qw,vec2(.45,.89))/max(w,1e-4))*(.6+.4*sin(w*460.)*fine))+lit*a*.22*smoothstep(.27,.19,w);
+      // nine blades; each lies over the one before it, all the way round. Which one is seen here follows from the angle alone.
+      vec2 qi=f-k*DEEP; float di=length(qi); const float STEP=.6981317; float swing=.55-1.25*root, th=atan(qi.y,qi.x)-swing, worst=di*cos(th-round(th/STEP)*STEP)-r;
+      float t=floor((th+acos(clamp(r/max(di,1e-5),0.,1.)))/STEP)*STEP, out_=step(0.,worst), own=(di*cos(th-t)-r)*out_, next_=(r-di*cos(th-t-STEP))*out_; vec2 bn=vec2(cos(t+swing),sin(t+swing)); float bl=max(0.,dot(bn,vec2(-.6223,-.7828)));
+      vec3 blade=vec3(.0105,.0110,.0125)*(.55+1.5*bl*bl+.5*max(0.,dot(bn,vec2(.8,.6))))*(1.-.62*exp(-next_*46.))+vec3(.05,.052,.058)*smoothstep(px*1.6,0.,own)*some+lit*exp(-max(0.,worst)*30.)*.085*some;
+      float open=clamp(.5-worst/px,0.,1.)*step(.0015,a), dd=di*di; vec3 light=mix(col,WHITE,.10+.55*exp(-dd*150.))*x*(.95+1.25*exp(-dd*110.))+col*flash*.6;
+      vec3 in_=mix(wall,mix(blade,light,open),clamp((R1+.004-di)/across(qi/max(di,1e-4),jx,jy)+.5,0.,1.));
       // the front glass
-      vec3 N=normalize(vec3(f*1.9,1.)); vec3 rr=reflect(-V,N); in_+=room(rr)*vec3(.80,.72,1.)*.085; in_+=vec3(.05,.09,.16)*pow(clamp(d/.2415,0.,1.),6.)*.10;
+      float rand=clamp(d/.2415,0.,1.), r3=rand*rand*rand; in_+=room(reflect(-V,normalize(vec3(f*1.9,1.))))*vec3(.068,.0612,.085)+vec3(.005,.009,.016)*r3*r3;
       body=mix(body,in_,hole);
     }
     c=mix(c,body,rim);
@@ -218,15 +218,12 @@ const GRIDS = `
 uniform vec4 uA[4], uB[4], uC[4], uD[4]; uniform vec4 uTile; // left edge, rear edge, width, depth
 uniform sampler2D uDials, uDialsB; uniform vec2 uGains;
 struct Spot { int g; int j; int i; vec2 f; vec2 q; float unit; };
+uniform vec3 uSplit; // the four fields lie apart: x between reader and writer, z between the front plates and the last ones of each
 Spot spotAt(vec2 l){
-  Spot s=Spot(-1,0,-1,vec2(0.),vec2(0.),1.);
-  for(int g=0;g<4;g++){
-    vec2 id=floor((l-uA[g].xy)/uA[g].zw+.5); float j=id.y*uB[g].x+id.x; if(id.x<0.||id.y<0.||id.x>=uB[g].x||j>=uB[g].y) continue;
-    vec2 q=(l-uA[g].xy-id*uA[g].zw)/uC[g].x+uB[g].zw*.5, e=min(q+1.2,uB[g].zw+1.2-q); if(min(e.x,e.y)<0.) continue;
-    vec2 k=floor(q); int i=-1; if(k.x>=0.&&k.y>=0.&&k.x<uB[g].z&&k.y<uB[g].w){ i=int(k.y*uB[g].z+k.x+.5); if(i>=int(uC[g].y)) i=-1; }
-    return Spot(g,int(j+.5),i,fract(q)-.5,q,uC[g].x);
-  }
-  return s;
+  int g=l.x<uSplit.x?(l.y>uSplit.y?0:1):(l.y>uSplit.z?2:3); vec4 A=uA[g], B=uB[g]; float u=uC[g].x; Spot s=Spot(-1,0,-1,vec2(0.),vec2(0.),u);
+  vec2 id=floor((l-A.xy)/A.zw+.5), q=(l-A.xy-id*A.zw)/u+B.zw*.5, e=min(q+1.2,B.zw+1.2-q), k=floor(q); float j=id.y*B.x+id.x, i=k.y*B.z+k.x;
+  bool on=min(id.x,id.y)>=0.&&id.x<B.x&&j<B.y&&min(e.x,e.y)>=0.; s.g=on?g:-1; s.j=int(max(0.,j)+.5); s.q=q; s.f=fract(q)-.5;
+  s.i=on&&min(k.x,k.y)>=0.&&k.x<B.z&&k.y<B.w&&i<uC[g].y?int(i+.5):-1; return s;
 }
 float turnOf(Spot s){ int g=s.g, row=int(uC[g].z), ax=int(uB[g].z); ivec2 t=ivec2((s.j%row)*ax+s.i%ax,int(uC[g].w)+(s.j/row)*int(uB[g].w)+s.i/ax);
   return g<2?texelFetch(uDials,t,0).r*uGains.x:texelFetch(uDialsB,t,0).r*uGains.y; }
@@ -238,64 +235,79 @@ void main(){ vec3 c=vec3(0.); float n=0.;
   for(int y=0;y<4;y++) for(int x=0;x<4;x++){ vec2 l=uTile.xy+uv*uTile.zw+(vec2(float(x),float(y))-1.5)*.25; Spot s=spotAt(l); vec3 k=vec3(.0016,.0018,.0024);
     if(s.g>=0){ k=vec3(.0032,.0036,.0046); if(s.i>=0) k+=speck(s.f,turnOf(s),0.,0.,0.,.25/s.unit); } c+=k; n+=1.; }
   o=vec4(c/n,1.); }`;
-export const PLAIN_FS = `
+/** What every part of the plain has to know: where it looks, which copies are there, and what lies under each. */
+const PLAIN = `
 in vec2 uv; out vec4 o; uniform vec2 uSize; ${COLORS}
 uniform vec3 uEye, uRight, uUp, uFwd; uniform vec4 uLens; // half the width and height at distance 1, and the shift of the lens
 uniform ivec2 uOrigin; uniform vec2 uReach; uniform ivec4 uExtra; uniform ivec3 uPin; uniform float uTime, uPass, uCity;
 uniform sampler2D uShow, uFar; uniform vec4 uWin[24]; uniform vec4 uMean; const int V=12;
-${SPECK}${DIAL}${BALL}${GRIDS}
+${GRIDS}
 uint stir(uint a){ a^=a>>16; a*=0x45d9f3bu; a^=a>>16; a*=0x45d9f3bu; a^=a>>16; return a; }
 uint idOf(ivec2 T){ return stir((uint(T.x)*73856093u)^(uint(T.y)*19349663u)); }
 float there(ivec2 T){ vec2 a=clamp(uReach-abs(vec2(T))+1.,0.,1.); float v=a.x*a.y; ivec2 h=ivec2(uReach+.5); int r=T.y-h.y; if(r>0&&uExtra.w>0&&abs(T.x)<=h.x&&(r<=uExtra.x||(r==uExtra.x+1&&T.x+h.x<uExtra.y))) v=1.; return v; }
 // light falls on the plain in waves; under each copy lies a picture of its own, and now and then the next one
-float wave(vec2 T){ vec2 p=T*uTile.zw/6e5; float a=0.;
-  for(int i=0;i<7;i++){ float n=uTime*.075+float(i)/7., f=fract(n); uint id=stir(uint(i)*7919u+uint(int(floor(n)))*104729u); vec2 c=vec2(float(id&1023u),float((id>>10)&1023u))/1023.*1.7-.85; if(i==0&&n<8.) c=vec2(0.);
-    float d=length((p-c)*vec2(1.,.92)), r=f*1.25, w=.018+.05*f; float x=(d-r)/w; a+=exp(-x*x)*(1.-f)*(1.-f)*1.5+exp(-pow((d-r*.72)/(w*1.7),2.))*(1.-f)*(1.-f)*.45; }
-  return .10+a; }
+uniform vec4 uRing[7]; // middle (x, z), how far out, how strong
+float ring(vec2 p,vec4 r){ float w=.018+.04*r.z, d=length((p-r.xy)*vec2(1.,.92)), x=(d-r.z)/w, y=(d-r.z*.72)/(w*1.7); return r.w*(1.5*exp(-x*x)+.45*exp(-y*y)); }
+float wave(vec2 T){ vec2 p=T*uTile.zw/6e5; return .10+ring(p,uRing[0])+ring(p,uRing[1])+ring(p,uRing[2])+ring(p,uRing[3])+ring(p,uRing[4])+ring(p,uRing[5])+ring(p,uRing[6]); }
 struct Copy { int v; float on; };
 Copy copyAt(ivec2 T,float rain){ uint id=idOf(T); float r=float(id&1023u)/1024., n=uTime*(.17+.12*float((id>>10)&255u)/256.)+r*7., f=fract(n); int v=int(stir(id+uint(int(floor(n))))%uint(V)); float on=smoothstep(0.,.14,f)*smoothstep(1.,.86,f)*rain;
   if(T==uPin.xy){ v=uPin.z; on=1.; } return Copy(v,on); }
 float showOf(int kind,int i,Copy c){ return texelFetch(uShow,ivec2(i,kind*V+c.v),0).r*c.on; }
-void main(){
+`;
+const LOOK = `
   vec2 n=uv*2.-1.-uLens.zw; vec3 d=uFwd+uRight*n.x*uLens.x+uUp*n.y*uLens.y; if(d.y>-1e-4){ o=vec4(0.,0.,0.,1.); return; }
   float t=-uEye.y/d.y; vec2 P=uEye.xz+d.xz*t, jx=dFdx(P), jy=dFdy(P); float px=max(length(jx),length(jy)); vec3 dn=normalize(d);
   vec2 q=P-uTile.xy, Tf=floor(q/uTile.zw), l=q-Tf*uTile.zw+uTile.xy; ivec2 T=ivec2(Tf)+uOrigin; float th=there(T), rain=uCity>.01?mix(1.,wave(vec2(T)),uCity):1.; Copy me=copyAt(T,rain);
+`;
+/**
+ * The plain is drawn in two goes, so that no program gets too large (some browsers stand still while one is built): first
+ * the ground with its dials, then the lamps over it. `close`: with the dials as things one can look into; without, it is
+ * much sooner built, and enough from higher up.
+ */
+export const groundFs = (close: boolean) => `${PLAIN}${SPECK}${close ? DIAL : ''}
+void main(){${LOOK}
   vec3 dark=vec3(.0016,.0018,.0024), c=dark;
   if(th>0.){
     // near enough: the dial itself
     vec3 k=dark;
     if(px<1.1){ Spot s=spotAt(l); if(s.g>=0){ float u=px/s.unit; vec2 e=min(s.q+1.2,uB[s.g].zw+1.2-s.q); float line=1.-smoothstep(0.,max(.10,u*1.2),abs(min(e.x,e.y)-.12)); k=vec3(.0032,.0036,.0046)+vec3(.022,.021,.02)*line;
-        if(s.i>=0){ int kind=s.g+(s.g>1?1:0); float w=turnOf(s), x=showOf(kind,s.i,me), near=smoothstep(15.,30.,1./u); vec3 a=vec3(0.),b=vec3(0.);
-          if(near<1.) a=speck(s.f,w,x,0.,uPass,u);
-          if(near>0.){ vec2 id=vec2(float(s.j%int(uB[s.g].x)),float(s.j/int(uB[s.g].x))); vec2 at=uA[s.g].xy+id*uA[s.g].zw+vec2(0.,uD[s.g].y); vec3 L=normalize(vec3(at.x-l.x,at.y-l.y,uD[s.g].x)); vec3 E=-dn; b=dial(s.f,w,x,0.,vec3(E.x,E.z,E.y),jx/s.unit,jy/s.unit,L,showOf(kind+1,s.j,me))-k; }
-          k+=mix(a,b,near); } } }
+        if(s.i>=0){ int kind=s.g+(s.g>1?1:0); float w=turnOf(s), x=showOf(kind,s.i,me); vec3 a=speck(s.f,w,x,0.,uPass,u);
+${close ? `          float near=smoothstep(15.,30.,1./u); if(near>0.){ vec2 id=vec2(float(s.j%int(uB[s.g].x)),float(s.j/int(uB[s.g].x))); vec2 at=uA[s.g].xy+id*uA[s.g].zw+vec2(0.,uD[s.g].y); vec3 L=normalize(vec3(at.x-l.x,at.y-l.y,uD[s.g].x)), E=-dn;
+            a=mix(a,dial(s.f,w,x,0.,vec3(E.x,E.z,E.y),jx/s.unit,jy/s.unit,L,showOf(kind+1,s.j,me))-k,near); }` : ''}
+          k+=a; } } }
     // farther away: the tile, seen from above and made smaller; light falls on a seventh of it
     vec3 f=dark; if(px>.55){ vec3 m=textureGrad(uFar,(l-uTile.xy)/uTile.zw,jx/uTile.zw,jy/uTile.zw).rgb; f=dark+(m-dark)*(1.+4.*uMean.x*me.on)*mix(1.15,.34,uCity)+WHITE*.02*uMean.x*me.on; }
     c=mix(dark,mix(k,f,smoothstep(.55,1.1,px)),th);
-  }
-  // lamps, each at its height above the table: the closest one on the way of this look
-  float city=1.+uCity*26.; vec3 sum=vec3(0.); float cover=0.;
-  for(int g=0;g<4;g++){
-    float h=uD[g].x, tt=(h-uEye.y)/d.y; if(tt<=0.) continue; vec2 A=uEye.xz+d.xz*tt; float upx=tt*uLens.y*2./uSize.y;
-    float R=uD[g].z, Rv=max(R,.66*upx), gap=min(abs(uA[g].z),abs(uA[g].w)), keep=1.-smoothstep(.22,.44,Rv/gap); if(keep<=0.) continue;
-    vec2 a=A-uTile.xy, Af=floor(a/uTile.zw), m=a-Af*uTile.zw+uTile.xy; ivec2 Ta=ivec2(Af)+uOrigin; float ht=there(Ta); if(ht<=0.) continue;
-    vec2 at0=uA[g].xy+vec2(0.,uD[g].y), id=floor((m-at0)/uA[g].zw+.5); float j=id.y*uB[g].x+id.x; if(id.x<0.||id.y<0.||id.x>=uB[g].x||j>=uB[g].y) continue;
-    vec2 off=m-at0-id*uA[g].zw; vec3 oc=vec3(off.x,0.,off.y), w=oc-dn*dot(oc,dn); if(dot(w,w)>Rv*Rv*3.61) continue;
-    Copy k=me; if(Ta!=T) k=copyAt(Ta,rain); float glow=showOf(g+(g>1?2:1),int(j+.5),k), thin=R/Rv; vec4 b=ball(vec2(dot(w,uRight),dot(w,uUp))/Rv,upx/Rv,glow,uD[g].w<0.?-1.:uD[g].w+j,0.,0.); float s=thin*thin*keep*ht;
-    sum=sum*(1.-b.a*s)+b.rgb*s*mix(city,1.,smoothstep(.4,1.,thin)); cover=1.-(1.-cover)*(1.-b.a*s);
-  }
-  c=c*(1.-cover)+sum;
-  // farther still: of every copy only its two answers, the brightest digit and the brightest letter
-  for(int g=0;g<2;g++){
-    float h=uD[g*2+1].x, tt=(h-uEye.y)/d.y; if(tt<=0.) continue; vec2 A=uEye.xz+d.xz*tt; float upx=tt*uLens.y*2./uSize.y, R=uD[g*2+1].z, Rv=max(R,.66*upx), gap=min(abs(uA[g*2+1].z),abs(uA[g*2+1].w));
-    float keep=smoothstep(.22,.44,Rv/gap)*(1.-smoothstep(.30,.55,Rv/uTile.w))*2.2; if(keep<=0.) continue;
-    vec2 a=A-uTile.xy, Af=floor(a/uTile.zw), m=a-Af*uTile.zw+uTile.xy; ivec2 Ta=ivec2(Af)+uOrigin; float ht=there(Ta); if(ht<=0.) continue; Copy k=me; if(Ta!=T) k=copyAt(Ta,rain);
-    vec4 W=uWin[g*V+k.v]; vec3 oc=vec3(m.x-W.x,0.,m.y-W.y), w=oc-dn*dot(oc,dn); float r=length(w)/Rv, thin=R/Rv; c+=warm(W.z*k.on)*clamp((1.-r)*Rv/upx+.5,0.,1.)*thin*thin*keep*ht*city;
   }
   // and from the very top: so many copies in a pixel that only their mean is left, and as much restlessness as the mean of so many still has
   { float all=smoothstep(.03,.26,.66*max(length(jx),length(jy))/uTile.w); if(all>0.&&th>0.){
       vec2 foot=vec2(length(vec2(jx.x,jy.x)),length(vec2(jx.y,jy.y)))/uTile.zw, lv=max(vec2(0.),ceil(log2(max(foot,vec2(1e-3))))); ivec2 sh=ivec2(lv); ivec2 cl=ivec2(T.x>>sh.x,T.y>>sh.y); uint id=idOf(cl+ivec2(sh.x*977,sh.y*1493));
       float many=exp2(lv.x+lv.y), r=float(id&1023u)/1023., f=fract(uTime*(.10+.10*float((id>>10)&255u)/256.)+r*9.); float spark=pow(r,9.)*10.*(.25+.75*smoothstep(0.,.3,f)*smoothstep(1.,.7,f))*1.4;
-      float sp=mix(1.,spark,1./sqrt(max(1.,many*.16))); c+=uMean.y*mix(vec3(1.,.50,.17),vec3(1.,.80,.52),clamp(sp*.32*rain,0.,1.))*sp*rain*all*th*city*1.7; } }
+      float sp=mix(1.,spark,1./sqrt(max(1.,many*.16))); c+=uMean.y*mix(vec3(1.,.50,.17),vec3(1.,.80,.52),clamp(sp*.32*rain,0.,1.))*sp*rain*all*th*(1.+uCity*26.)*1.7; } }
   o=vec4(c,1.);
+}`;
+export const LIGHTS_FS = `${PLAIN}${BALL}
+struct Hit { float s; vec2 q; float px; int g; float j; ivec2 T; float Rv; };
+Hit hit(Hit old,int g,vec3 d,vec3 dn){
+  vec4 A=uA[g], B=uB[g], D=uD[g]; float tt=(D.x-uEye.y)/d.y, upx=tt*uLens.y*2./uSize.y, Rv=max(D.z,.66*upx), keep=1.-smoothstep(.22,.44,Rv/min(abs(A.z),abs(A.w)));
+  vec2 a=uEye.xz+d.xz*tt-uTile.xy, Af=floor(a/uTile.zw), m=a-Af*uTile.zw+uTile.xy, at0=A.xy+vec2(0.,D.y), id=floor((m-at0)/A.zw+.5); ivec2 T=ivec2(Af)+uOrigin; float j=id.y*B.x+id.x;
+  vec2 off=m-at0-id*A.zw; vec3 oc=vec3(off.x,0.,off.y), w=oc-dn*dot(oc,dn); float thin=D.z/Rv, s=thin*thin*keep*there(T);
+  bool on=tt>0.&&min(id.x,id.y)>=0.&&id.x<B.x&&j<B.y&&dot(w,w)<Rv*Rv*3.61&&s>0.; vec2 q=vec2(dot(w,uRight),dot(w,uUp))/Rv;
+  // where the glow of one lies over another, the nearer middle counts
+  if(on&&(old.s<=0.||dot(q,q)<dot(old.q,old.q))) return Hit(s,q,upx/Rv,g,j,T,Rv); return old;
+}
+void main(){${LOOK}
+  vec4 c=vec4(0.);
+  // lamps, each at its height above the table: four quick looks for the one on the way of this look, then it is drawn
+  float city=1.+uCity*26.; Hit best=Hit(0.,vec2(9.),1.,0,0.,ivec2(0),1.); best=hit(best,0,d,dn); best=hit(best,1,d,dn); best=hit(best,2,d,dn); best=hit(best,3,d,dn);
+  if(best.s>0.){ Copy k=me; if(best.T!=T) k=copyAt(best.T,rain); float R=uD[best.g].z, thin=R/best.Rv; vec4 b=ball(best.q,best.px,showOf(best.g+(best.g>1?2:1),int(best.j+.5),k),uD[best.g].w<0.?-1.:uD[best.g].w+best.j,0.,0.);
+    c=vec4(b.rgb*mix(city,1.,smoothstep(.4,1.,thin)),b.a)*best.s; }
+  // farther still: of every copy only its two answers, the brightest digit and the brightest letter
+  for(int g=0;g<2;g++){
+    float h=uD[g*2+1].x, tt=(h-uEye.y)/d.y; if(tt<=0.) continue; vec2 A=uEye.xz+d.xz*tt; float upx=tt*uLens.y*2./uSize.y, R=uD[g*2+1].z, Rv=max(R,.66*upx), gap=min(abs(uA[g*2+1].z),abs(uA[g*2+1].w));
+    float keep=smoothstep(.22,.44,Rv/gap)*(1.-smoothstep(.30,.55,Rv/uTile.w))*2.2; if(keep<=0.) continue;
+    vec2 a=A-uTile.xy, Af=floor(a/uTile.zw), m=a-Af*uTile.zw+uTile.xy; ivec2 Ta=ivec2(Af)+uOrigin; float ht=there(Ta); if(ht<=0.) continue; Copy k=me; if(Ta!=T) k=copyAt(Ta,rain);
+    vec4 W=uWin[g*V+k.v]; vec3 oc=vec3(m.x-W.x,0.,m.y-W.y), w=oc-dn*dot(oc,dn); float r=length(w)/Rv, thin=R/Rv; c.rgb+=warm(W.z*k.on)*clamp((1.-r)*Rv/upx+.5,0.,1.)*thin*thin*keep*ht*city;
+  }
+  o=c;
 }`;

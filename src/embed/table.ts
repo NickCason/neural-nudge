@@ -5,10 +5,10 @@
  *
  * Lengths are metres on the slab: x to the right, z towards the visitor, y up; the origin is the middle of its front edge.
  */
-import { ACROSS, LEARN, LETTERS, TEST } from '../data/sheet';
+import { LEARN, LETTERS, TEST } from '../data/sheet';
 import { lesson, picture } from '../net/lesson';
 import { Net } from '../net/net';
-import { fit, Pictures } from '../net/pictures';
+import { fit, type Pictures } from '../net/pictures';
 import { School } from '../net/school';
 import Teacher from '../net/teacher?worker&inline';
 import { pose, SIGNED, stand } from '../story/poses';
@@ -16,6 +16,7 @@ import { Reader } from '../story/reader';
 import type { Heard } from '../story/sound';
 import { AT, DIALS, FRONT } from '../story/table';
 import { cameraOf } from '../view/camera';
+import type { Turn } from '../view/gl';
 import { LAMP, Scene } from '../view/scene';
 
 export { Ears } from '../story/sound';
@@ -25,6 +26,8 @@ export interface TableOptions {
   base: string;
   /** The size of one dial, in metres. */
   dial?: number;
+  /** Awaited before every step that may hold up the page (the signs, each program, the first try): the host lets the next one come when nobody moves. Without it they come by themselves, with pauses. */
+  turn?: Turn;
 }
 type Matrix = ArrayLike<number>;
 
@@ -41,7 +44,6 @@ export class NeuralTable {
   heard: (what: Heard, much?: number, more?: number) => void = () => {};
 
   private reader = new Reader();
-  private school = new School(() => new Teacher());
   private poses = DIALS.map((_, c) => pose(c, 2560, 1080, [0, 0, 1, 1]));
   private pad = this.poses[AT.deep].pad;
   private at: (x: number, z: number) => [number, number];
@@ -62,7 +64,7 @@ export class NeuralTable {
   private last: [number, number] | null = null;
   private restAt = -9;
 
-  private constructor(private scene: Scene, private pictures: Pictures, private unit: number) {
+  private constructor(private scene: Scene, private school: School, private pictures: Pictures, private unit: number) {
     this.size = { w: (SLAB[2] - SLAB[0]) * unit, d: (SLAB[3] - SLAB[1]) * unit, h: 77 * unit };
     this.at = (x, z) => [x / unit + (SLAB[0] + SLAB[2]) / 2, z / unit + SLAB[3]];
     this.reader.board.inTurn = true;
@@ -70,7 +72,6 @@ export class NeuralTable {
       this.seen_ = this.school.n;
       this.dirty = true;
     };
-    this.school.send({ do: 'pictures', from: pictures.from, which: pictures.which, bright: pictures.bright });
     this.lay(3);
     this.judge();
   }
@@ -79,15 +80,23 @@ export class NeuralTable {
     if (!document.fonts.check('600 40px "Recursive Variable"') || ![...document.fonts].some((f) => /Recursive Variable/.test(f.family)))
       await new FontFace('Recursive Variable', `url(${base}recursive.woff2)`, { weight: '300 1000' }).load().then((f) => document.fonts.add(f)).catch(() => {});
     await document.fonts.load('600 40px "Recursive Variable"').catch(() => []);
-    const img = new Image();
-    img.crossOrigin = 'anonymous';
-    img.src = `${base}digits.webp`;
-    await img.decode();
-    const c = document.createElement('canvas');
-    [c.width, c.height] = [img.width, img.height];
-    const x = c.getContext('2d', { willReadFrequently: true })!;
-    x.drawImage(img, 0, 0);
-    return new NeuralTable(new Scene(gl), Pictures.cut(x.getImageData(0, 0, c.width, c.height).data, c.width, LEARN + TEST + LETTERS, ACROSS), o.dial ?? 0.0016);
+    const school = new School(() => new Teacher());
+    const pictures = await school.pictures(`${base}digits.webp`);
+    await o.turn?.();
+    const scene = new Scene(gl, 0, o.turn);
+    await scene.built; // whoever used a program before it is built would hold up the whole room
+    await o.turn?.();
+    return new NeuralTable(scene, school, pictures, o.dial ?? 0.0016);
+  }
+  /** Gives everything back to the card and sends the teacher home. After that it cannot be drawn any more. */
+  dispose() {
+    this.release();
+    this.school.close();
+    this.scene.dispose();
+  }
+  /** What it holds on the card, in bytes. */
+  get holds(): number {
+    return this.scene.holds;
   }
 
   /* ---------- what it says ---------- */

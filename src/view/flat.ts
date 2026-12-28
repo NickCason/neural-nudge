@@ -30,6 +30,9 @@ export class FlatScene {
     for (let i = 0; i < v.length; i++) d.data.set([255, 246, 228, v[i]], i * 4);
     x.putImageData(d, 0, 0);
   }
+  warm() {
+    return false;
+  }
   learn() {}
   alive() {
     return true;

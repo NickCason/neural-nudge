@@ -1,8 +1,6 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
   import About from './About.svelte';
-  import { ACROSS, LEARN, LETTERS, TEST } from './data/sheet';
-  import { Pictures } from './net/pictures';
   import { Book } from './net/lesson';
   import type { Part } from './story/poses';
   import { AT, DIALS } from './story/table';
@@ -95,15 +93,7 @@
     for (const e of ['pointerdown', 'pointerup', 'keydown']) addEventListener(e, hear, true);
     document.addEventListener('visibilitychange', () => (document.hidden ? void ac?.suspend() : ac && hear()));
     void (async () => {
-      const img = new Image();
-      img.src = `${import.meta.env.BASE_URL}data/digits.webp`;
-      await img.decode();
-      const c = document.createElement('canvas');
-      [c.width, c.height] = [img.width, img.height];
-      const x = c.getContext('2d', { willReadFrequently: true })!;
-      x.drawImage(img, 0, 0);
-      story.give(Pictures.cut(x.getImageData(0, 0, c.width, c.height).data, c.width, LEARN + TEST + LETTERS, ACROSS));
-      c.width = c.height = 0; // 32 MB that a phone wants back
+      await story.fetch(`${import.meta.env.BASE_URL}data/digits.webp`);
       story.lend(Book.of(await (await fetch(`${import.meta.env.BASE_URL}data/alice.txt`)).text()));
     })();
     const onhash = () => {

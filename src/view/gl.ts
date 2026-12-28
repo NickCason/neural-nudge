@@ -18,6 +18,10 @@ export interface Program {
   set(values: Record<string, number | number[] | Tex>): void;
   /** Where a uniform is, for the few that are set by hand. */
   at(name: string): WebGLUniformLocation | null;
+  /** The card has finished building it; asking does not make anybody wait. Always true where a browser cannot tell. */
+  readonly built: boolean;
+  /** Asks the card about it once and for all; nothing is bound. */
+  settle(): void;
   p: WebGLProgram;
 }
 export interface Tex {
@@ -25,6 +29,8 @@ export interface Tex {
   w: number;
   h: number;
   fbo?: WebGLFramebuffer;
+  /** What it takes on the card, in bytes. */
+  bytes: number;
 }
 
 export function program(gl: WebGL2RenderingContext, vs: string, fs: string, name: string): Program {
@@ -56,9 +62,16 @@ export function program(gl: WebGL2RenderingContext, vs: string, fs: string, name
       if (u.type === gl.SAMPLER_2D) units.set(u.name, units.size);
     }
   };
+  const slow = gl.getExtension('KHR_parallel_shader_compile');
   return {
     p,
+    get built() {
+      return !slow || gl.isContextLost() || !!gl.getProgramParameter(p, slow.COMPLETION_STATUS_KHR);
+    },
     at: (name) => where?.get(name)?.loc ?? null,
+    settle() {
+      if (!where) learn();
+    },
     use() {
       if (!where) learn();
       gl.useProgram(p);
@@ -85,6 +98,101 @@ export function program(gl: WebGL2RenderingContext, vs: string, fs: string, name
   };
 }
 
+/** Waits until all of them are built, without holding anybody up: whoever asks a program too early stands still until it is there. */
+export async function builtAll(list: Program[], longest = 20_000): Promise<void> {
+  const until = performance.now() + longest;
+  while (list.some((p) => !p.built) && performance.now() < until) await new Promise((r) => setTimeout(r, 25));
+}
+/** Gives programs back to the card. */
+export function forget(gl: WebGL2RenderingContext, list: Program[]) {
+  for (const { p } of list) {
+    for (const s of gl.getAttachedShaders(p) ?? []) gl.deleteShader(s);
+    gl.deleteProgram(p);
+  }
+}
+
+/** Resolves when the host can spare a moment. */
+export type Turn = () => Promise<unknown>;
+export const pause = (ms = 0) => new Promise<void>((r) => setTimeout(r, ms));
+
+/** Remembers how a host has left its context, and gives back a function that puts it all back: he goes on drawing between two steps of ours. */
+export function keep(gl: WebGL2RenderingContext): () => void {
+  const g = (k: number) => gl.getParameter(k);
+  const unit = g(gl.ACTIVE_TEXTURE) as number;
+  const bound: WebGLTexture[] = [];
+  for (let i = 0; i < 16; i++) {
+    gl.activeTexture(gl.TEXTURE0 + i);
+    bound.push(g(gl.TEXTURE_BINDING_2D));
+  }
+  gl.activeTexture(unit);
+  const [draw, read, vao, arr, rb, pack, unpack, prog] = [gl.DRAW_FRAMEBUFFER_BINDING, gl.READ_FRAMEBUFFER_BINDING, gl.VERTEX_ARRAY_BINDING, gl.ARRAY_BUFFER_BINDING, gl.RENDERBUFFER_BINDING, gl.PIXEL_PACK_BUFFER_BINDING, gl.PIXEL_UNPACK_BUFFER_BINDING, gl.CURRENT_PROGRAM].map(g);
+  const view = g(gl.VIEWPORT) as Int32Array;
+  const clear = g(gl.COLOR_CLEAR_VALUE) as Float32Array;
+  const mask = g(gl.COLOR_WRITEMASK) as boolean[];
+  const depth = g(gl.DEPTH_WRITEMASK) as boolean;
+  const store = [gl.UNPACK_ALIGNMENT, gl.UNPACK_FLIP_Y_WEBGL, gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.UNPACK_ROW_LENGTH].map((k) => [k, g(k)] as [number, number]);
+  const caps = [gl.BLEND, gl.DEPTH_TEST, gl.CULL_FACE, gl.SCISSOR_TEST, gl.STENCIL_TEST, gl.POLYGON_OFFSET_FILL, gl.SAMPLE_ALPHA_TO_COVERAGE].map((k) => [k, gl.isEnabled(k)] as [number, boolean]);
+  for (const [k] of caps) gl.disable(k);
+  gl.bindBuffer(gl.PIXEL_UNPACK_BUFFER, null);
+  gl.pixelStorei(gl.UNPACK_ROW_LENGTH, 0);
+  return () => {
+    for (let i = 0; i < 16; i++) {
+      gl.activeTexture(gl.TEXTURE0 + i);
+      gl.bindTexture(gl.TEXTURE_2D, bound[i]);
+    }
+    gl.activeTexture(unit);
+    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, draw);
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, read);
+    gl.bindVertexArray(vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, arr);
+    gl.bindRenderbuffer(gl.RENDERBUFFER, rb);
+    gl.bindBuffer(gl.PIXEL_PACK_BUFFER, pack);
+    gl.bindBuffer(gl.PIXEL_UNPACK_BUFFER, unpack);
+    gl.useProgram(prog);
+    gl.viewport(view[0], view[1], view[2], view[3]);
+    gl.clearColor(clear[0], clear[1], clear[2], clear[3]);
+    gl.colorMask(mask[0], mask[1], mask[2], mask[3]);
+    gl.depthMask(depth);
+    for (const [k, v] of store) gl.pixelStorei(k, v);
+    for (const [k, on] of caps) on ? gl.enable(k) : gl.disable(k);
+  };
+}
+
+/**
+ * Builds programs while somebody else goes on drawing. Where the browser can tell when one is ready, all are asked for at
+ * once and nobody waits. Where it cannot (Firefox), a question stands still until the answer is there: so one at a time,
+ * with a pause before it and after it. A host who gives a `turn` decides himself when the next heavy step may come:
+ * it is awaited before each of them, and then the program is compiled, linked and used for the first time in one go.
+ */
+export async function buildGently(gl: WebGL2RenderingContext, todo: (() => Program)[], turn?: Turn): Promise<void> {
+  if (turn) {
+    for (const f of todo) {
+      await turn();
+      const back = keep(gl);
+      f().use();
+      back();
+    }
+    return;
+  }
+  if (gl.getExtension('KHR_parallel_shader_compile')) {
+    const list = todo.map((f) => f());
+    await builtAll(list);
+    for (const p of list) {
+      p.settle();
+      await pause();
+    }
+    return;
+  }
+  for (const f of todo) {
+    const p = f();
+    gl.flush();
+    await pause(50);
+    p.settle();
+    await pause(50);
+  }
+}
+
+const BYTES: Record<number, number> = { 0x881a: 8, 0x8814: 16, 0x8230: 8, 0x822e: 4, 0x8229: 1, 0x8058: 4 }; // RGBA16F, RGBA32F, RG32F, R32F, R8, RGBA8
 export interface TexOptions {
   format?: number;
   mips?: boolean;
@@ -103,7 +211,7 @@ export function texture(gl: WebGL2RenderingContext, w: number, h: number, o: Tex
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, mips ? gl.LINEAR_MIPMAP_LINEAR : f);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, wrap);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, wrap);
-  const tex: Tex = { t, w, h };
+  const tex: Tex = { t, w, h, bytes: Math.round(w * h * (BYTES[format] ?? 4) * (mips ? 4 / 3 : 1)) };
   if (target) {
     tex.fbo = gl.createFramebuffer()!;
     gl.bindFramebuffer(gl.FRAMEBUFFER, tex.fbo);
