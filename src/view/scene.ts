@@ -4,6 +4,7 @@
  */
 import type { Camera } from './camera';
 import { context, drop, FULL, KINDS, program, texture, type Program, type Tex } from './gl';
+import { Plain, type PlainFacts, type PlainLook } from './plain';
 import { Pulse } from './pulse';
 import * as S from './shaders';
 
@@ -30,7 +31,9 @@ export class Board {
   threads = 0.5;
   /** The wish on its way back: how far it has come (0 to 1), and how strong it is. */
   back: [number, number] = [0, 0];
+  /** How brightly all of it is seen, and how much of it is still there. */
   lit = 1;
+  veil = 1;
   changed = { sheet: true, lights: true };
 
   constructor(
@@ -64,6 +67,8 @@ export interface Look {
   padOn: number;
   /** Up to ten lamps that light the table: x, y, z, how bright. */
   shine: [number, number, number, number][];
+  /** All the copies, once one stands far enough back. */
+  plain?: PlainLook;
   /** How much of the lamps the bare table mirrors. */
   mirror: number;
   bloom: number;
@@ -78,6 +83,10 @@ interface Held {
   lampBuf: WebGLBuffer;
   dials: Tex;
   lights: Tex;
+  /** For every row of lights: the numbers of those that are on, and how many that are. */
+  which: Tex;
+  on: number[];
+  list: Float32Array;
   plates: Tex;
   lampAt: Tex;
   at: Float32Array;
@@ -170,6 +179,9 @@ export class Scene {
       plateVao, plateBuf, lampVao, lampBuf,
       dials: data(b.size.w, b.size.h, gl.RG32F),
       lights: data(b.size.lights, b.size.rows, gl.R32F),
+      which: data(b.size.lights, b.size.rows, gl.R32F),
+      on: Array(b.size.rows).fill(0),
+      list: new Float32Array(b.size.lights * b.size.rows),
       plates: data(3, b.n, gl.RGBA32F),
       lampAt: data(2, b.n, gl.RGBA32F),
       at: new Float32Array(b.n * 8),
@@ -188,6 +200,13 @@ export class Scene {
     if (b.changed.lights) {
       gl.bindTexture(gl.TEXTURE_2D, t.lights.t);
       gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, b.size.lights, b.size.rows, gl.RED, gl.FLOAT, b.lights);
+      for (let r = 0, w = b.size.lights; r < b.size.rows; r++) {
+        let n = 0;
+        for (let i = 0; i < w; i++) if (b.lights[r * w + i] > 0.03) t.list[r * w + n++] = i;
+        t.on[r] = n;
+      }
+      gl.bindTexture(gl.TEXTURE_2D, t.which.t);
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, b.size.lights, b.size.rows, gl.RED, gl.FLOAT, t.list);
     }
     b.changed.sheet = b.changed.lights = false;
     for (let i = 0; i < b.n; i++) {
@@ -258,20 +277,26 @@ export class Scene {
     gl.disable(gl.BLEND);
     gl.clearColor(0, 0, 0, 1);
     gl.clear(gl.COLOR_BUFFER_BIT);
-    // the table reaches as far as one can see
-    const far = Math.hypot(c.eye[0] - 0, c.eye[1], c.eye[2]) * 6;
-    use('table', { uTable: [c.eye[0] - far, c.eye[2] - far, c.eye[0] + far, c.eye[2] + c.eye[1]], uPad: [...v.pad, 0], uPadOn: v.padOn, uFade: [0.28 / c.eye[1], 0] });
-    const g = new Float32Array(40);
-    v.shine.slice(0, 10).forEach((l, i) => g.set(l, i * 4));
-    gl.uniform4fv(p.table.at('uGlowAt[0]'), g);
-    gl.bindVertexArray(this.none);
-    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    if (v.plain && this.plain?.ready) {
+      const [p0, p1] = this.kept.map((b) => this.hold(b).dials);
+      gl.bindVertexArray(this.none);
+      this.plain.draw(v.plain, c, [W, H], this.signTex, p0, p1);
+    } else {
+      // the table reaches as far as one can see
+      const far = Math.hypot(c.eye[0] - 0, c.eye[1], c.eye[2]) * 6;
+      use('table', { uTable: [c.eye[0] - far, c.eye[2] - far, c.eye[0] + far, c.eye[2] + c.eye[1]], uPad: [...v.pad, 0], uPadOn: v.padOn, uFade: [0.28 / c.eye[1], 0] });
+      const g = new Float32Array(40);
+      v.shine.slice(0, 10).forEach((l, i) => g.set(l, i * 4));
+      gl.uniform4fv(p.table.at('uGlowAt[0]'), g);
+      gl.bindVertexArray(this.none);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    }
     gl.enable(gl.BLEND);
     // what the black glass mirrors
     if (v.mirror > 0) {
       gl.blendFunc(gl.ONE, gl.ONE);
       for (const { b, t } of boards) {
-        use('lamp', { uMirror: v.mirror });
+        use('lamp', { uMirror: v.mirror, uLit: b.lit, uVeil: b.veil });
         four(t.lampVao, b.m);
       }
     }
@@ -282,10 +307,10 @@ export class Scene {
       b.groups.forEach((g, i) => {
         const only = [from, from + g.count];
         if (i) {
-          use('stem', { uThick: 2 * v.dpr, uOnly: [from, b.m] });
+          use('stem', { uThick: 2 * v.dpr, uOnly: [from, b.m], uLit: b.lit, uVeil: b.veil });
           four(t.lampVao, b.m);
         }
-        use('plate', { uDials: t.dials, uLights: t.lights, uLampAt: t.lampAt, uGain: b.gain, uPass: b.pass, uOnly: only });
+        use('plate', { uDials: t.dials, uLights: t.lights, uLampAt: t.lampAt, uGain: b.gain, uPass: b.pass, uOnly: only, uLit: b.lit, uVeil: b.veil });
         four(t.plateVao, b.n);
         from += g.count;
       });
@@ -296,15 +321,15 @@ export class Scene {
       if (b.threads <= 0) continue;
       let from = 0;
       for (const q of b.groups) {
-        const cells = q.across * q.down;
-        use('thread', { uDials: t.dials, uLights: t.lights, uPlates: t.plates, uLampAt: t.lampAt, uGain: b.gain, uCells: cells, uGridN: [q.across, q.down], uThick: 1.5 * v.dpr, uBase: from, uPass: b.threads * Math.min(1, 260 / cells), uBack: b.back });
-        four(this.none, cells * q.count);
+        const cells = t.on[b.plates[from * PLATE + 10]];
+        use('thread', { uDials: t.dials, uLights: t.lights, uWhich: t.which, uPlates: t.plates, uLampAt: t.lampAt, uGain: b.gain, uCells: cells, uGridN: [q.across, q.down], uThick: 1.5 * v.dpr, uBase: from, uPass: b.veil * b.lit * b.threads * Math.min(1, 260 / (q.across * q.down)), uBack: b.back });
+        if (cells) four(this.none, cells * q.count);
         from += q.count;
       }
     }
     gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE);
     for (const { b, t } of boards) {
-      use('lamp', { uMirror: 0 });
+      use('lamp', { uMirror: 0, uLit: b.lit, uVeil: b.veil });
       four(t.lampVao, b.m);
     }
     gl.disable(gl.BLEND);
@@ -320,6 +345,19 @@ export class Scene {
     p.film.set({ uPic: pic, uPx: [1 / W, 1 / H], uSeed: (this.n++ % 97) / 97, uBloom: v.bloom, uExpose: v.expose });
     gl.bindVertexArray(this.none);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+  private plain: Plain | null = null;
+  private kept: Board[] = [];
+  /** Before one can see the plain: what it is a plain of. The boards are the reader and the writer. */
+  learn(f: PlainFacts, boards: Board[]) {
+    this.plain ??= new Plain(this.gl);
+    this.kept = boards;
+    const [a, b] = boards.map((q) => {
+      const t = this.hold(q);
+      this.send(q, t);
+      return t.dials;
+    });
+    this.plain.learn(f, a, b, this.none);
   }
   alive(now: number) {
     return !this.gl.isContextLost() && this.pulse.beats(now);

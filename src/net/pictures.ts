@@ -3,13 +3,14 @@
  * nothing: neither to a lamp nor to a dial.
  */
 export class Pictures {
-  private from: Uint32Array;
-  private which: Uint16Array;
-  private bright: Float32Array;
+  constructor(readonly from: Uint32Array, readonly which: Uint16Array, readonly bright: Float32Array) {}
+  get count() {
+    return this.from.length - 1;
+  }
 
   /** `px` holds four bytes a point, as a canvas gives them; the pictures lie on it in rows of `across`. */
-  constructor(px: ArrayLike<number>, width: number, readonly count: number, across: number) {
-    this.from = new Uint32Array(count + 1);
+  static cut(px: ArrayLike<number>, width: number, count: number, across: number) {
+    const from = new Uint32Array(count + 1);
     const which: number[] = [];
     const bright: number[] = [];
     for (let i = 0; i < count; i++) {
@@ -21,10 +22,9 @@ export class Pictures {
         which.push(k);
         bright.push(v / 255);
       }
-      this.from[i + 1] = which.length;
+      from[i + 1] = which.length;
     }
-    this.which = Uint16Array.from(which);
-    this.bright = Float32Array.from(bright);
+    return new Pictures(from, Uint16Array.from(which), Float32Array.from(bright));
   }
   lights(i: number): { which: Uint16Array; bright: Float32Array } {
     const [a, b] = [this.from[i], this.from[i + 1]];

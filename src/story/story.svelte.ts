@@ -3,12 +3,20 @@
  * lamp shows is worked out by the networks in src/net; this file only decides what light falls where, and when.
  */
 import { LEARN, LETTERS, TEST } from '../data/sheet';
+import { type Book, FIRST, type Kind, lesson, OTHERS, picture, read, WINDOW } from '../net/lesson';
 import { lamp, Net } from '../net/net';
 import { fit, lightsOf, type Pictures } from '../net/pictures';
-import { camera, onTable, project, type Camera } from '../view/camera';
+import { School } from '../net/school';
+import { type Aim, camera, type Camera, onTable, project } from '../view/camera';
+import { KINDS_OF_LIGHT, VARIANTS } from '../view/plain';
 import { LAMP, PLATE, Scene } from '../view/scene';
-import { CHAPTERS, DIALS, FIRST, FRONT, newBoard, onSheet, PLATES, pose, share, SIGNED, smooth, stand, type Part, type Pose } from './poses';
+import { closest, type Place, seenFrom, variantOf, way } from './flight';
+import { aimAt, dialsAt, newReader, newWriter, pose, SIGNED, smooth, stand, type Part, type Pose } from './poses';
+import { CARDS, LIGHT, Reader, WISH } from './reader';
+import { AT, CHAPTERS, DESK, DIALS, FRONT, grids, PER_TILE, plain, tile } from './table';
+import { newNet, spell, Writer } from './writer';
 
+export { CARDS } from './reader';
 export interface Term {
   light: number;
   dial: number;
@@ -17,6 +25,9 @@ export interface Term {
 export const ui = $state({
   live: false,
   failed: false,
+  /** The handwriting is there; the book is there. */
+  ready: false,
+  book: false,
   /** The chapter one is in, or on the way to. */
   at: 0,
   moving: false,
@@ -27,13 +38,15 @@ export const ui = $state({
   terms: [] as Term[],
   more: 0,
   out: 0,
-  /** Chapter 2: which of the two pictures lies under the dials, and what the lamp makes of both. */
+  /** How many terms of a long sum there is room for. */
+  room: 2,
+  /** Three dials: which of the two pictures lies under them, and what the lamp makes of both. */
   card: 0,
   cards: [0, 0],
-  /** Pictures (or rounds) it has been nudged with. */
-  seen: [0, 0, 0, 0, 0],
-  /** How many of 100 pictures it has never been nudged with come out right. */
-  right: [0, 0, 50, 0, 0],
+  /** Pictures (or rounds, or letters) it has been nudged with. */
+  seen: Array(CHAPTERS).fill(0) as number[],
+  /** How many of 100 it has never been nudged with come out right. */
+  right: [0, 0, 50, 0, 0, 0, 0],
   held: false,
   /** 1 paints amber, -1 blue. */
   brush: 1,
@@ -42,35 +55,33 @@ export const ui = $state({
   mine: false,
   says: -1,
   sure: 0,
-  ready: false,
-  /** How many terms of a long sum there is room for. */
-  room: 2,
+  /** What the writer has written, and whether it is looking at the book just now (then: which letter comes next there). */
+  text: '',
+  next: '',
+  /** Down on the plain: the dial one looks at. */
+  down: false,
+  flying: false,
+  spot: null as { light: number; dial: number; out: number; home: boolean } | null,
 });
 
-export const LIGHT = 0.8;
-export const WISH = 0.48;
-export const CARDS = [
-  { lights: [1, 1, 0], wish: 1 },
-  { lights: [1, 1, 1], wish: 0 },
-];
-/** How far one nudge turns a dial, chapter by chapter; and how many pictures a second it may get to when held. */
-const STEP = [0, 0.3, 0.005, 0.005, 0.02];
-const FASTEST = [0, 9, 60, 900, 7000];
-const FULL = 2.55; // radians from zero to full
+const KIND: (Kind | null)[] = [null, null, 'plate', 'ten', 'deep', 'writer', null];
+/** How many a second it may get to when Nudge is held. */
+const FASTEST = [0, 9, 60, 900, 7000, 14000, 0];
+const TURN = 2.55; // radians from zero to full
+const THREE = 0.3; // how far a nudge turns the three dials
 const INK = 140;
-const OTHERS = [0, 1, 2, 4, 5, 6, 7, 8, 9];
 
 const calm = () => typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
+const ease = (t: number) => (t <= 0 ? 0 : t >= 1 ? 1 : t < 0.5 ? 4 * t ** 3 : 1 - (2 - 2 * t) ** 3 / 2);
+type Two = [number, number];
 
 class Story {
-  readonly board = newBoard();
-  /** The first three dials, as the visitor left them. */
-  hand = [0, 0, 0];
-  private plate = new Net([784, 1]);
-  private ten = new Net([784, 10]);
-  private deep = new Net([784, FRONT, 10], 3);
-  private pictures: Pictures | null = null;
+  readonly reader = new Reader();
+  readonly writer = new Writer();
+  pictures: Pictures | null = null;
+  book: Book | null = null;
+  private school = new School();
 
   private scene: Scene | null = null;
   private canvas: HTMLCanvasElement | null = null;
@@ -78,41 +89,50 @@ class Story {
   private view: Camera | null = null;
   private pad: Pose['pad'] = [0, 0, 1, 0];
   private size = { w: 1, h: 1 };
+  private tall: boolean | null = null;
   private part: (w: number, h: number, chapter: number) => Part = () => [0, 0, 1, 1];
 
-  /** Where one is on the way back: 0 is the single dial, 4 the last chapter. */
+  /** Where one is on the way back: 0 is the single dial, 6 the plain. */
   private s = 0;
   private trip: { from: number; to: number; t: number; len: number } | null = null;
 
-  /** The light of the picture, as it is and as it is going to be. */
-  private light = new Float32Array(784);
-  private want = new Float32Array(784);
-  private low = [LIGHT, 0, 0];
   private shown = 0;
   private pen = new Float32Array(INK * INK);
   private ink = new Uint8Array(INK * INK);
   private restAt = 0;
-
-  private glow = new Float32Array(PLATES);
+  private foreign = false;
   private ring = 1;
   private spark = 0;
+  /** The dials on the sheets are not yet where they should be. */
   private dirty = true;
-  private flashing = false;
-  private rest = 0;
 
   private beat: { t: number; len: number; told: boolean } | null = null;
   private beats = 0;
-  private fast = 0;
-  private owed = 0;
+  private fast = false;
   private showAt = 0;
   private testAt = 0;
+  /** What a visitor in a hurry has skipped, the networks learn by themselves. */
+  private homework: { c: number; upto: number }[] = [];
+  private lines = 0;
 
-  private drag: { kind: 'turn' | 'write' | 'paint'; id: number; dial: number; angle: number; x: number; z: number; right: number } | null = null;
+  /** Over the plain: which copy the camera counts from, where it is, and where it is going. */
+  private origin: Two = [0, 0];
+  private aim: Aim | null = null;
+  private flight: { from: Aim; to: Aim; t: number; len: number; then: () => void } | null = null;
+  private place: Place | null = null;
+  private pin: [number, number, number] = [0, 0, 0];
+  private time = 4;
+  private show = new Uint8Array(785 * VARIANTS * KINDS_OF_LIGHT);
+  private factsAt = -1e9;
+  private stale = true;
+
+  private drag: { kind: 'turn' | 'write' | 'paint'; id: number; dial: number; angle: number; x: number; z: number } | null = null;
+  private tap: { id: number; x: number; y: number } | null = null;
   private going = false;
   private was = 0;
 
   /* ---------- the stage ---------- */
-  async mount(canvas: HTMLCanvasElement, part: (w: number, h: number, chapter: number) => Part) {
+  mount(canvas: HTMLCanvasElement, part: (w: number, h: number, chapter: number) => Part) {
     this.canvas = canvas;
     this.part = part;
     try {
@@ -122,6 +142,7 @@ class Story {
       ui.failed = true;
       return;
     }
+    this.school.onnews = () => this.news();
     this.resize();
     addEventListener('resize', this.resize);
     canvas.addEventListener('pointerdown', this.down);
@@ -135,237 +156,288 @@ class Story {
     const [w, h] = [innerWidth, innerHeight];
     this.size = { w, h };
     ui.room = w < h ? 1 : 2;
+    if (this.tall !== w < h) {
+      this.tall = w < h;
+      const { reader, writer } = this;
+      reader.board = newReader(this.tall);
+      const old = writer.board;
+      writer.board = newWriter(this.tall);
+      [writer.board.gain, writer.board.threads] = [old.gain, old.threads];
+      const [, , a, b] = grids(this.tall);
+      writer.size = [a.lamp.r, b.lamp.r];
+      this.stale = this.dirty = true;
+      if (this.s > AT.deep) writer.put(ui.dials, 1, true);
+    }
     this.poses = DIALS.map((_, c) => pose(c, w, h, this.part(w, h, c)));
+    if (this.place) this.aim = this.above(this.place);
+    else this.aim = null;
     this.wake();
   };
   /** The handwriting has arrived. */
   give(p: Pictures) {
     this.pictures = p;
+    this.school.send({ do: 'pictures', from: p.from, which: p.which, bright: p.bright });
     ui.ready = true;
     this.lay(3);
+    this.wake();
+  }
+  /** The book has arrived. */
+  lend(b: Book) {
+    this.book = this.writer.book = b;
+    this.school.send({ do: 'book', letters: b.letters });
+    ui.book = true;
     this.wake();
   }
   /** Puts a picture under the plates. */
   private lay(i: number) {
     if (!this.pictures) return;
     this.shown = i;
-    this.pictures.points(i, this.want);
+    this.pictures.points(i, this.reader.want);
     ui.mine = false;
   }
 
   go(chapter: number) {
     const to = clamp(chapter, 0, CHAPTERS - 1);
+    if (this.place || this.flight) this.surface();
     if (to === ui.at && !this.trip) return;
     this.let();
+    this.beat = null;
     ui.at = to;
-    if (to === 1 && this.s < 1) this.pick(0);
+    if (to === AT.three && this.s < 1) this.pick(0);
     // What one plate has learned stays when nine others join it.
-    if (to >= 3 && ui.seen[3] === 0) this.ten.layers[0].dials.set(this.plate.layers[0].dials, FIRST * 785);
-    const steps = Math.abs(to - this.s);
-    this.trip = { from: this.s, to, t: 0, len: calm() ? 0.001 : 1.5 + 1.15 * Math.max(0, steps - 0.4) ** 0.8 };
+    if (to >= AT.ten && ui.seen[AT.ten] === 0) this.reader.ten.layers[0].dials.set(this.reader.plate.layers[0].dials, FIRST * 785);
+    if (to >= AT.writer && ui.seen[AT.deep] < 6000) this.study(AT.deep, 14000);
+    if (to === AT.plain && ui.seen[AT.writer] < 40000) this.study(AT.writer, 60000);
+    if (to >= AT.writer) this.lines = 90;
+    const far = Math.abs(this.way(to) - this.way(this.s));
+    this.trip = { from: this.s, to, t: 0, len: calm() ? 0.001 : 1 + 0.6 * far };
     ui.moving = true;
+    this.stale = true;
     this.judge();
     this.wake();
   }
-
-  /* ---------- light goes through ---------- */
-  /** How bright every lamp is in a chapter, with the light that falls now. */
-  private look(c: number, out: Float32Array): void {
-    out.fill(0);
-    const { hand, low } = this;
-    if (c < 2) {
-      out[SIGNED + FIRST] = lamp(hand[0] * low[0] + hand[1] * low[1] + hand[2] * low[2]);
-      return;
-    }
-    const { which, bright } = lightsOf(this.light);
-    const net = c === 2 ? this.plate : c === 3 ? this.ten : this.deep;
-    const last = net.look(which, bright);
-    if (c === 2) out[SIGNED + FIRST] = last[0];
-    else out.set(last, SIGNED);
-    if (c === 4) out.set(net.glow[0], 0);
+  /** How long the way is: every doubling of the distance counts the same, and so does every chapter. */
+  private way(s: number): number {
+    let n = 0;
+    for (let c = 0; c < s; c++) n += (0.7 + Math.abs(Math.log(this.poses[c + 1].aim.dist / this.poses[c].aim.dist))) * Math.min(1, s - c);
+    return n;
   }
-  /** How bright a lamp should be. */
-  private wish(c: number, d: number): number {
-    if (c === 0) return WISH;
-    if (c === 1) return CARDS[ui.card].wish;
-    return d === this.shown % 10 ? 1 : 0;
-  }
-
-  private a = new Float32Array(PLATES);
-  private b = new Float32Array(PLATES);
-  private lamps() {
-    const { board: b, s } = this;
-    const c = Math.min(CHAPTERS - 2, Math.floor(s));
-    const t = s - c;
-    this.look(c, this.a);
-    if (t > 0) this.look(c + 1, this.b);
-    // the beams go out while the lamps with the digits are on their way to the back
-    if (s > 3 && s < 4) b.threads *= Math.max(1 - smooth((s - 3) / 0.22), smooth((s - 3.72) / 0.28));
-    let top = SIGNED;
-    for (let j = 0; j < PLATES; j++) {
-      const g = t > 0 ? this.a[j] + (this.b[j] - this.a[j]) * t : this.a[j];
-      this.glow[j] = g;
-      const o = j * LAMP;
-      b.lamps[o + 4] = g;
-      const d = j - SIGNED;
-      const there = share(j < SIGNED ? j : s <= 3 ? d : FRONT + d, ui.dials);
-      if (d < 0) {
-        // the small lamps come when the lamps with the digits have left for the back
-        b.lamps[o + 3] *= smooth((s - 3.35) / 0.4) * smooth(there / 700);
-        b.lamps[o + 5] = -1;
-        continue;
-      }
-      if (d !== FIRST) b.lamps[o + 3] *= s < 3 ? smooth(there / 700) : 1;
-      b.lamps[o + 5] = s > 1.55 ? d : -1;
-      const near = Math.round(s);
-      const ring = near === 0 ? this.ring : near === 1 ? 1 : ui.mine || !this.pictures ? 0 : 1;
-      b.lamps[o + 6] += (ring - b.lamps[o + 6]) * 0.25;
-      b.lamps[o + 7] = this.wish(near, d);
-      if (b.lamps[o + 4] > b.lamps[top * LAMP + 4]) top = j;
-    }
-    if (this.spark > 0) b.lamps[(SIGNED + FIRST) * LAMP + 4] = Math.min(1, this.glow[SIGNED + FIRST] + this.spark * 0.35);
-    // which lamp gathers which plate's light: the lamps with the digits move on to plates of their own in the last chapter
-    for (let j = 0; j < PLATES; j++) b.lampOf[j] = j < 10 && s < 3.4 ? SIGNED + j : j < FRONT ? j : j;
-    // lights below: the picture, and the 128 lamps for the plates behind
-    const u = clamp(s - 1, 0, 1);
-    b.lights.set(this.light, 0);
-    for (let i = 0; i < 3; i++) b.lights[i] = this.low[i] * (1 - u) + this.light[i] * u;
-    b.lights[784] = 1;
-    for (let i = 0; i < FRONT; i++) b.lights[785 + i] = this.glow[i];
-    b.lights[785 + FRONT] = 1;
-    b.changed.lights = true;
-  }
-
-  /** The dials onto the sheet. Whoever turns glows for a moment. */
-  private write(k: number, quiet = false) {
-    const { board: b, s, hand } = this;
-    const c = Math.min(CHAPTERS - 2, Math.floor(s));
-    const t = s - c;
-    const row = (ch: number, j: number): [Float32Array, number] | null => {
-      if (ch < 2) return null;
-      if (ch === 2) return j === FIRST ? [this.plate.layers[0].dials, 0] : null;
-      if (ch === 3) return j < 10 ? [this.ten.layers[0].dials, j * 785] : null;
-      return j < FRONT ? [this.deep.layers[0].dials, j * 785] : [this.deep.layers[1].dials, (j - FRONT) * 129];
-    };
-    const { sheet } = b;
-    const show = b.gain * 9;
-    let hot = 0;
-    let rest = 0;
-    for (let j = 0; j < PLATES; j++) {
-      const n = share(j, ui.dials);
-      if (!n) continue;
-      const p = row(c, j);
-      const q = t > 0 ? row(c + 1, j) : null;
-      const [across, w0] = j < FRONT ? [28, 448] : [16, 448];
-      let at = onSheet(j, 0) * 2;
-      for (let i = 0, col = 0; i < n; i++) {
-        let v = p ? p[0][p[1] + i] : 0;
-        if (t > 0) v += ((q ? q[0][q[1] + i] : 0) - v) * t;
-        if (i < 3 && j === FIRST) v = hand[i] / b.gain;
-        const d = v - sheet[at];
-        sheet[at] += d * k;
-        const left = Math.abs(d) * (1 - k);
-        if (left > rest) rest = left;
-        const f = quiet ? 0 : Math.max(sheet[at + 1] * 0.86, Math.min(1, Math.abs(d * k) * show));
-        sheet[at + 1] = f < 0.01 ? 0 : f;
-        if (f > hot) hot = f;
-        at += 2;
-        if (++col === across) {
-          col = 0;
-          at += (w0 - across) * 2;
-        }
-      }
-    }
-    b.changed.sheet = true;
-    this.flashing = hot > 0.01;
-    this.rest = rest * b.gain;
+  private along(from: number, to: number, u: number): number {
+    const goal = this.way(from) + (this.way(to) - this.way(from)) * u;
+    let c = 0;
+    while (c < CHAPTERS - 2 && this.way(c + 1) < goal) c++;
+    const [a, b] = [this.way(c), this.way(c + 1)];
+    return c + clamp((goal - a) / (b - a), 0, 1);
   }
 
   /* ---------- nudging ---------- */
+  /** How bright a lamp of the reader should be. */
+  private wish = (d: number): number => {
+    const c = Math.round(this.s);
+    if (c === AT.one) return WISH;
+    if (c === AT.three) return CARDS[ui.card].wish;
+    return d === this.shown % 10 ? 1 : 0;
+  };
+  private net(c: number): Net {
+    return c === AT.writer ? this.writer.net : this.reader.net(c);
+  }
+  private get may() {
+    return !this.trip && ui.at > AT.one && ui.at < AT.plain && (ui.at === AT.three || (ui.at === AT.writer ? ui.book : ui.ready));
+  }
   press() {
-    if (ui.at === 0 || this.trip) return;
+    if (!this.may) return;
     ui.held = true;
     this.beats = 0;
-    this.fast = 0;
-    this.owed = 0;
+    this.homework = [];
+    this.school.stop();
     if (ui.mine) this.next();
-    if (!this.beat) this.start();
     this.wake();
   }
   let() {
     ui.held = false;
-    this.fast = 0;
+    if (this.fast) {
+      this.fast = false;
+      this.school.stop();
+      this.lines = 260;
+    }
   }
-  /** The next picture to learn from. */
+  /** The next picture to learn from, or the next eight letters. */
   private next() {
     const c = ui.at;
-    if (c === 1) return this.pick(1 - ui.card);
-    const n = ui.seen[c];
-    const k = (n * 7919) % (LEARN / 10);
-    this.lay(c === 2 ? (n % 2 ? k * 10 + OTHERS[(n >> 1) % 9] : k * 10 + FIRST) : (n * 7919) % LEARN);
+    if (c === AT.three) return this.pick(1 - ui.card);
+    if (c === AT.writer) return this.writer.open(this.book!.place(ui.seen[c]));
+    this.lay(picture(KIND[c]!, ui.seen[c]));
   }
   /** One nudge that one can follow: the light arrives, the lamp is compared with its ring, the wish runs back, the dials turn. */
   private start() {
-    if (this.beats > 0 || ui.seen[ui.at] > 0) this.next();
+    if (this.beats > 0 || ui.seen[ui.at] > 0 || ui.at === AT.writer) this.next();
     this.beat = { t: 0, len: Math.max(60, 780 * 0.7 ** this.beats), told: false };
     this.beats++;
   }
-  /** All dials turn, by the picture that lies there. */
+  /** All dials turn, by what lies there. */
   private nudge() {
     const c = ui.at;
-    if (c === 1) {
+    const { reader } = this;
+    if (c === AT.three) {
       const { lights, wish } = CARDS[ui.card];
-      const gap = wish - lamp(this.hand.reduce((n, v, i) => n + v * lights[i], 0));
-      this.hand = this.hand.map((v, i) => clamp(v + STEP[1] * gap * lights[i], -1, 1));
-    } else if (this.pictures) {
-      const { which, bright } = this.pictures.lights(this.shown);
-      const net = this.net(c);
-      net.look(which, bright);
-      net.nudge(c === 2 ? [this.shown % 10 === FIRST ? 1 : 0] : this.shown % 10, STEP[c]);
-    }
+      const gap = wish - lamp(reader.sum(lights));
+      reader.hand = reader.hand.map((v, i) => clamp(v + THREE * gap * lights[i], -1, 1));
+    } else lesson(KIND[c]!, this.net(c), ui.seen[c], this);
     ui.seen[c]++;
     this.dirty = true;
-  }
-  private net(c: number) {
-    return c === 2 ? this.plate : c === 3 ? this.ten : this.deep;
   }
   /** Everything it has learned in this chapter is gone. */
   forget() {
     const c = ui.at;
+    const { reader, writer } = this;
     this.let();
+    this.school.drop();
+    this.homework = [];
     this.beat = null;
-    if (c === 0) this.hand[0] = 0;
-    if (c === 1) this.hand = [this.hand[0] > 0.9 ? 0.6 : this.hand[0], 0, 0];
-    if (c === 2) this.plate = new Net([784, 1]);
-    if (c === 3) this.ten = new Net([784, 10]);
-    if (c === 4) this.deep = new Net([784, FRONT, 10], 4 + (ui.seen[4] % 97));
+    if (c === AT.one) reader.hand[0] = 0;
+    if (c === AT.three) reader.hand = [reader.hand[0] > 0.9 ? 0.6 : reader.hand[0], 0, 0];
+    if (c === AT.plate) reader.plate = new Net([784, 1]);
+    if (c === AT.ten) reader.ten = new Net([784, 10]);
+    if (c === AT.deep) reader.deep = new Net([784, FRONT, 10], 4 + (ui.seen[c] % 97));
+    if (c === AT.writer) {
+      writer.net = newNet(6 + (ui.seen[c] % 97));
+      this.lines = 60;
+    }
     ui.seen[c] = 0;
     ui.painted = false;
     this.dirty = true;
     this.judge();
     this.wake();
   }
+  /** The networks learn by themselves what the visitor has skipped. */
+  private study(c: number, upto: number) {
+    if (!this.homework.some((h) => h.c === c)) this.homework.push({ c, upto });
+  }
+  /** The worker has sent new dials. */
+  private news() {
+    const { school } = this;
+    const c = this.homework[0]?.c ?? ui.at;
+    ui.seen[c] = school.n;
+    this.dirty = this.stale = true;
+    if (this.homework.length && school.n >= this.homework[0].upto) {
+      school.stop();
+      if (!school.open) this.homework.shift();
+    }
+    this.wake();
+  }
+  /** While Nudge is held: first one can follow every single one, then they come too fast to see. */
+  private teach(dt: number, now: number): boolean {
+    const { school, writer } = this;
+    if (!ui.held && !this.beat && this.homework.length) {
+      const h = this.homework[0];
+      const ready = h.c === AT.writer ? ui.book : ui.ready;
+      if (!school.open && ready) {
+        if (ui.seen[h.c] >= h.upto) this.homework.shift();
+        else school.teach(KIND[h.c]!, this.net(h.c), ui.seen[h.c], FASTEST[h.c], FASTEST[h.c]);
+      }
+      return this.homework.length > 0;
+    }
+    const b = ui.at === AT.writer ? writer.board : this.reader.board;
+    if (ui.held && !this.beat && !this.fast) {
+      if (school.open) return true; // the last lessons are still on their way
+      this.start();
+    }
+    if (this.beat) {
+      const q = this.beat;
+      q.t += (dt * 1000) / q.len;
+      const back = clamp((q.t - 0.34) / 0.42, 0, 1);
+      b.back = [back, back > 0 && back < 1 ? clamp((q.len - 90) / 260, 0, 1) : 0];
+      this.gaps();
+      if (q.t >= 0.72 && !q.told) {
+        q.told = true;
+        this.nudge();
+      }
+      if (q.t >= 1) {
+        this.beat = null;
+        b.back = [0, 0];
+        this.judge();
+        const top = FASTEST[ui.at];
+        if (ui.held && q.len <= 1000 / Math.min(12, top)) {
+          if (top <= 12 || !school.there) {
+            this.beat = { t: 0, len: 1000 / Math.min(60, top), told: false };
+            this.next();
+          } else {
+            this.fast = true;
+            school.teach(KIND[ui.at]!, this.net(ui.at), ui.seen[ui.at], 12, top);
+          }
+        } else if (!ui.held && ui.at === AT.writer) this.lines = 60;
+      }
+      return true;
+    }
+    if (!this.fast) return school.open;
+    // not every picture is shown: one that changes more often than twice a second would only flicker
+    if (ui.at === AT.writer) {
+      writer.own();
+      this.lines = 260;
+    } else if (now - this.showAt > 420) {
+      this.showAt = now;
+      this.lay(picture(KIND[ui.at]!, ui.seen[ui.at]));
+    }
+    if (now - this.testAt > 220) {
+      this.testAt = now;
+      this.judge();
+    }
+    return true;
+  }
+  /** How much brighter each lamp should be, for the wish that runs back down. */
+  private gaps() {
+    const { reader, writer } = this;
+    const c = ui.at;
+    const back = (gap: Float32Array, first: number, last: { dials: Float32Array; lights: number; lamps: number }) => {
+      for (let i = 0; i < first; i++) for (let d = 0; d < last.lamps; d++) gap[i] += last.dials[d * (last.lights + 1) + i] * gap[first + d];
+    };
+    if (c === AT.writer) {
+      const { gap } = writer.board;
+      gap.fill(0);
+      for (let d = 0; d < 27; d++) gap[DESK + d] = (d === writer.wished ? 1 : 0) - writer.glow[d];
+      back(gap, DESK, writer.net.layers[1]);
+      return;
+    }
+    const { gap } = reader.board;
+    gap.fill(0);
+    if (c < AT.deep) for (let j = 0; j < 10; j++) gap[j] = this.wish(j) - reader.glow[SIGNED + j];
+    else {
+      for (let d = 0; d < 10; d++) gap[FRONT + d] = this.wish(d) - reader.glow[SIGNED + d];
+      back(gap, FRONT, reader.deep.layers[1]);
+    }
+  }
   /** How well does it do? */
   private judge() {
     const c = ui.at;
-    const { hand } = this;
-    if (c === 1) {
-      ui.cards = CARDS.map(({ lights }) => lamp(hand.reduce((n, v, i) => n + v * lights[i], 0)));
-      if (ui.cards[0] > 0.93 && ui.cards[1] < 0.07) ui.done[1] = true;
+    const { reader } = this;
+    if (c === AT.three) {
+      ui.cards = CARDS.map(({ lights }) => lamp(reader.sum(lights)));
+      if (ui.cards[0] > 0.93 && ui.cards[1] < 0.07) ui.done[c] = true;
     }
-    if (c < 2 || !this.pictures) return;
+    if (c < AT.plate || c > AT.writer) return;
     const net = this.net(c);
     let right = 0;
-    for (let k = 0; k < 100; k++) {
-      const i = c === 2 ? LEARN + Math.floor(k / 2) * 10 + (k % 2 ? OTHERS[(k >> 1) % 9] : FIRST) : LEARN + ((k * 7) % (TEST / 10)) * 10 + (k % 10);
-      const { which, bright } = this.pictures.lights(i);
-      const out = net.look(which, bright);
-      if (c === 2 ? out[0] > 0.5 === (i % 10 === FIRST) : net.says === i % 10) right++;
+    if (c === AT.writer) {
+      if (!this.book) return;
+      const { letters, length, learned } = this.book;
+      for (let k = 0; k < 100; k++) {
+        const at = learned + WINDOW + Math.floor(((length - learned - 2 * WINDOW - 2) * k) / 100);
+        read(net, letters, at);
+        if (net.says === letters[at + WINDOW]) right++;
+      }
+    } else {
+      if (!this.pictures) return;
+      for (let k = 0; k < 100; k++) {
+        const i = c === AT.plate ? LEARN + Math.floor(k / 2) * 10 + (k % 2 ? OTHERS[(k >> 1) % 9] : FIRST) : LEARN + ((k * 7) % (TEST / 10)) * 10 + (k % 10);
+        const { which, bright } = this.pictures.lights(i);
+        const out = net.look(which, bright);
+        if (c === AT.plate ? out[0] > 0.5 === (i % 10 === FIRST) : net.says === i % 10) right++;
+      }
     }
     ui.right[c] = right;
-    if (right >= [0, 0, 84, 80, 92][c]) ui.done[c] = true;
+    if (right >= [0, 0, 84, 80, 92, 44][c]) ui.done[c] = true;
   }
-  /** The picture of chapter 2 that lies under the three dials. */
+  /** The picture that lies under the three dials. */
   pick(card: number) {
     ui.card = card;
     this.wake();
@@ -375,54 +447,54 @@ class Story {
     if (!this.pictures) return;
     this.let();
     this.beat = null;
-    this.pictures.points(LEARN + TEST + Math.floor(Math.random() * LETTERS), this.want);
-    ui.mine = true;
+    this.pictures.points(LEARN + TEST + Math.floor(Math.random() * LETTERS), this.reader.want);
+    ui.mine = this.foreign = true;
     this.pen.fill(0);
-    this.restAt = 0;
-    this.foreign = true;
     this.wake();
   }
-  private foreign = false;
 
   /* ---------- hands ---------- */
-  private on(e: PointerEvent, y = 0): [number, number] | null {
-    if (!this.view) return null;
-    return onTable(this.view, e.clientX / this.size.w, e.clientY / this.size.h, y);
+  private on(x: number, y: number): Two | null {
+    return this.view && onTable(this.view, x / this.size.w, y / this.size.h);
   }
   private down = (e: PointerEvent) => {
     if (this.trip || this.drag) return;
-    const p = this.on(e);
+    const c = ui.at;
+    if (c === AT.plain) {
+      this.tap = { id: e.pointerId, x: e.clientX, y: e.clientY };
+      return;
+    }
+    const p = this.on(e.clientX, e.clientY);
     if (!p) return;
     const [x, z] = p;
-    const c = ui.at;
     const [px, pz, half, there] = this.pad;
-    const take = (d: Omit<NonNullable<Story['drag']>, 'id' | 'x' | 'z'>) => {
+    const take = (kind: NonNullable<Story['drag']>['kind'], dial = 0, angle = 0) => {
       this.canvas!.setPointerCapture(e.pointerId);
-      this.drag = { ...d, id: e.pointerId, x, z };
+      this.drag = { kind, id: e.pointerId, dial, angle, x, z };
+      if (kind !== 'turn') {
+        this.let();
+        this.beat = null;
+      }
       this.wake();
     };
-    if (c < 2) {
-      const i = clamp(Math.round(x), 0, c === 0 ? 0 : 2);
-      if (Math.hypot(x - i, z) < 0.75) take({ kind: 'turn', dial: i, angle: Math.atan2(x - i, -z), right: 0 });
-    } else if (there > 0.5 && Math.abs(x - px) < half * 1.12 && Math.abs(z - pz) < half * 1.12) {
-      this.let();
-      this.beat = null;
+    if (c < AT.plate) {
+      const i = clamp(Math.round(x), 0, c === AT.one ? 0 : 2);
+      if (Math.hypot(x - i, z) < 0.75) take('turn', i, Math.atan2(x - i, -z));
+    } else if (c < AT.writer && there > 0.5 && Math.abs(x - px) < half * 1.12 && Math.abs(z - pz) < half * 1.12) {
       if (!ui.mine || this.foreign || performance.now() - this.restAt > 1300) this.pen.fill(0);
       this.foreign = false;
       ui.mine = true;
-      take({ kind: 'write', dial: 0, angle: 0, right: 0 });
+      take('write');
       this.dab(x, z, x, z);
-    } else if (c === 2 && Math.abs(x - 13.5) < 15 && Math.abs(z - 14) < 15.5) {
-      this.let();
-      this.beat = null;
-      take({ kind: 'paint', dial: 0, angle: 0, right: 0 });
+    } else if (c === AT.plate && Math.abs(x - 13.5) < 15 && Math.abs(z - 14) < 15.5) {
+      take('paint');
       this.paint(x, z, x, z);
     }
   };
   private move = (e: PointerEvent) => {
     const d = this.drag;
     if (!d || e.pointerId !== d.id) return;
-    const p = this.on(e);
+    const p = this.on(e.clientX, e.clientY);
     if (!p) return;
     const [x, z] = p;
     if (d.kind === 'turn') {
@@ -431,7 +503,7 @@ class Story {
         let by = a - d.angle;
         if (by > Math.PI) by -= 2 * Math.PI;
         if (by < -Math.PI) by += 2 * Math.PI;
-        this.turn(d.dial, this.hand[d.dial] + by / FULL);
+        this.turn(d.dial, this.reader.hand[d.dial] + by / TURN);
       }
       d.angle = a;
     } else if (d.kind === 'write') this.dab(d.x, d.z, x, z);
@@ -440,22 +512,29 @@ class Story {
     this.wake();
   };
   private up = (e: PointerEvent) => {
+    if (this.tap && e.pointerId === this.tap.id) {
+      const near = Math.hypot(e.clientX - this.tap.x, e.clientY - this.tap.y) < 12;
+      this.tap = null;
+      if (near && e.type === 'pointerup') this.visit(e.clientX, e.clientY);
+      return;
+    }
     if (!this.drag || e.pointerId !== this.drag.id) return;
     if (this.drag.kind === 'write') this.restAt = performance.now();
-    if (this.drag.kind === 'turn' && ui.at === 0) this.match(0.022);
+    if (this.drag.kind === 'turn' && ui.at === AT.one) this.match(0.022);
     this.drag = null;
   };
   /** Sets one of the first three dials. */
   turn(i: number, v: number) {
-    this.hand[i] = clamp(v, -1, 1);
+    this.reader.hand[i] = clamp(v, -1, 1);
     this.dirty = true;
     this.judge();
-    if (ui.at === 0 && !ui.done[0]) this.match(0.006);
+    if (ui.at === AT.one && !ui.done[0]) this.match(0.006);
     this.wake();
   }
   private match(within: number) {
-    if (Math.abs(lamp(this.hand[0] * LIGHT) - WISH) > within || (ui.done[0] && this.ring < 0.5)) return;
-    this.hand[0] = WISH / LIGHT;
+    const { hand } = this.reader;
+    if (Math.abs(lamp(hand[0] * LIGHT) - WISH) > within || (ui.done[0] && this.ring < 0.5)) return;
+    hand[0] = WISH / LIGHT;
     ui.done[0] = true;
     this.spark = 1;
     this.dirty = true;
@@ -463,6 +542,7 @@ class Story {
   }
   private dab(x0: number, z0: number, x1: number, z1: number) {
     const [px, pz, half] = this.pad;
+    const { pen } = this;
     const to = (x: number, z: number) => [((x - px) / half + 1) * (INK / 2), ((z - pz) / half + 1) * (INK / 2)];
     const [a, b] = [to(x0, z0), to(x1, z1)];
     const n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 2));
@@ -471,13 +551,13 @@ class Story {
       for (let j = Math.max(0, Math.floor(y - 9)); j <= Math.min(INK - 1, y + 9); j++)
         for (let i = Math.max(0, Math.floor(x - 9)); i <= Math.min(INK - 1, x + 9); i++) {
           const v = clamp((7.6 - Math.hypot(i - x, j - y)) / 2.6, 0, 1);
-          if (v > this.pen[j * INK + i]) this.pen[j * INK + i] = v;
+          if (v > pen[j * INK + i]) pen[j * INK + i] = v;
         }
     }
-    fit(this.pen, INK, INK, this.want);
+    fit(pen, INK, INK, this.reader.want);
   }
   private paint(x0: number, z0: number, x1: number, z1: number) {
-    const d = this.plate.layers[0].dials;
+    const d = this.reader.plate.layers[0].dials;
     const n = Math.max(1, Math.ceil(Math.hypot(x1 - x0, z1 - z0) / 0.6));
     for (let k = 1; k <= n; k++) {
       const [x, z] = [x0 + ((x1 - x0) * k) / n, z0 + ((z1 - z0) * k) / n];
@@ -493,6 +573,119 @@ class Story {
     this.judge();
   }
 
+  /* ---------- over the plain ---------- */
+  /** What the copies are copies of: the dials as they are now, and twelve pictures and texts for them to look at. */
+  private facts(now: number) {
+    if (!this.scene || !this.pictures || !this.book || now - this.factsAt < 700 || !this.stale) return;
+    this.factsAt = now;
+    this.stale = false;
+    const { reader, writer, show, book, pictures } = this;
+    const put = (kind: number, v: number, from: ArrayLike<number>) => {
+      const at = (kind * VARIANTS + v) * 785;
+      for (let i = 0; i < from.length; i++) show[at + i] = Math.round(255 * clamp(from[i], 0, 1));
+      if (kind % 3 < 2) show[at + [784, FRONT, 0, WINDOW * 27, DESK][kind]] = 255; // the dial of its own is always lit
+    };
+    const points = new Float32Array(784);
+    for (let v = 0; v < VARIANTS; v++) {
+      // under the first copy lies what lay there before
+      if (v) pictures.points(LEARN + v * 11 + 1, points);
+      else points.set(reader.want);
+      const { which, bright } = lightsOf(points);
+      reader.deep.look(which, bright);
+      put(0, v, points);
+      put(1, v, reader.deep.glow[0]);
+      put(2, v, reader.deep.glow[1]);
+      const letters = v ? book.letters.subarray(book.learned + 40 + v * 97) : writer.window;
+      read(writer.net, letters, 0);
+      const lit = new Float32Array(WINDOW * 27);
+      for (let k = 0; k < WINDOW; k++) lit[k * 27 + letters[k]] = 1;
+      put(3, v, lit);
+      put(4, v, writer.net.glow[0]);
+      put(5, v, writer.net.glow[1]);
+    }
+    this.scene.learn({ grids: grids(this.tall!), tile: tile(this.tall!), gains: [this.poses[AT.deep].gain, writer.board.gain], show }, [reader.board, writer.board]);
+  }
+  /** What a dial is set to, and what light falls on it. */
+  private spot(p: Place) {
+    const { reader, writer, show } = this;
+    const layer = [reader.deep.layers[0], reader.deep.layers[1], writer.net.layers[0], writer.net.layers[1]][p.grid];
+    const own = p.grid === 0 && p.plate === FIRST && p.dial < 3;
+    const dial = own ? reader.hand[p.dial] : layer.dials[p.plate * (layer.lights + 1) + p.dial];
+    const light = show[([0, 1, 3, 4][p.grid] * VARIANTS + this.pin[2]) * 785 + p.dial] / 255;
+    return { light, dial, out: light * dial, home: own && p.dial === 0 && p.copy[0] === 0 && p.copy[1] === 0 };
+  }
+  private above(p: Place): Aim {
+    const { w, h } = this.size;
+    const part = this.part(w, h, AT.one);
+    return { at: [p.x, 0, p.z + 0.02 * p.unit], dist: p.unit * (w < h ? 3.6 : 2.9), el: 52, az: 0, fov: 32, shift: [part[0] + part[2] - 1, 1 - part[1] - part[3]] };
+  }
+  /** A finger on the plain: down to the dial below it. */
+  private visit(x: number, y: number) {
+    if (this.flight || !this.scene) return;
+    const p = this.on(x, y);
+    if (!p) return;
+    const t = tile(this.tall!);
+    const c: Two = [Math.floor((p[0] - t.x) / t.w), Math.floor((p[1] - t.z) / t.d)];
+    const copy: Two = [c[0] + this.origin[0], c[1] + this.origin[1]];
+    const { across, deep } = plain(this.tall!);
+    if (Math.abs(copy[0]) > (across - 1) / 2 || Math.abs(copy[1]) > (deep - 1) / 2) return;
+    const place = closest(grids(this.tall!), copy, p[0] - c[0] * t.w, p[1] - c[1] * t.d);
+    const v = variantOf(copy, this.time);
+    if (!this.place) {
+      // from up there nobody can aim at a single dial: take the one on that plate that has the most to say
+      const g = grids(this.tall!)[place.grid];
+      const layer = [this.reader.deep.layers[0], this.reader.deep.layers[1], this.writer.net.layers[0], this.writer.net.layers[1]][place.grid];
+      let best = -1;
+      for (let i = 0; i < g.dials - 1; i++) {
+        const says = Math.abs(layer.dials[place.plate * (layer.lights + 1) + i]) * this.show[([0, 1, 3, 4][place.grid] * VARIANTS + v) * 785 + i];
+        if (says > best) [best, place.dial] = [says, i];
+      }
+      const old = [g.x + (place.plate % g.row) * g.dx, g.z + Math.floor(place.plate / g.row) * g.dz];
+      place.x = old[0] + ((place.dial % g.across) + 0.5 - g.across / 2) * g.unit;
+      place.z = old[1] + (Math.floor(place.dial / g.across) + 0.5 - g.down / 2) * g.unit;
+    }
+    this.fly(place, v);
+  }
+  /** To the very first dial. */
+  home() {
+    if (ui.at !== AT.plain || this.trip) return;
+    this.flight = null;
+    this.fly({ copy: [0, 0], grid: 0, plate: FIRST, dial: 0, x: 0, z: 0, unit: 1 }, 0);
+  }
+  private fly(p: Place, v: number) {
+    const from = seenFrom(this.aim ?? aimAt(this.poses, this.s), this.origin, p.copy, this.tall!);
+    this.origin = p.copy;
+    this.pin = [...p.copy, v];
+    this.place = p;
+    ui.down = true;
+    ui.spot = null;
+    const to = this.above(p);
+    this.launch(from, to, () => {
+      ui.spot = this.spot(p);
+    });
+  }
+  /** Back up, until all of it is in sight again. */
+  surface(then: () => void = () => {}) {
+    if (!this.place) return;
+    const top = this.poses[AT.plain].aim;
+    this.place = null;
+    ui.spot = null;
+    ui.down = false;
+    const done = () => {
+      this.origin = [0, 0];
+      this.aim = null;
+      this.pin = [0, 0, 0];
+      then();
+    };
+    this.launch(this.aim!, seenFrom(top, [0, 0], this.origin, this.tall!), done);
+  }
+  private launch(from: Aim, to: Aim, then: () => void) {
+    const far = Math.abs(Math.log(to.dist / from.dist)) + (Math.hypot(to.at[0] - from.at[0], to.at[2] - from.at[2]) > from.dist * 3 && to.dist < from.dist * 3 ? 6 : 0);
+    this.flight = { from, to, t: 0, len: calm() ? 0.001 : 1 + 0.42 * far, then };
+    ui.flying = true;
+    this.wake();
+  }
+
   /* ---------- time ---------- */
   wake() {
     if (this.going || !this.scene) return;
@@ -503,44 +696,55 @@ class Story {
   private step = (now: number) => {
     const dt = clamp((now - this.was) / 1000, 0, 0.05);
     this.was = now;
+    const { reader, writer } = this;
     let busy = !!this.drag;
 
     if (this.trip) {
       const m = this.trip;
       m.t += dt / m.len;
-      const u = m.t >= 1 ? 1 : m.t < 0.5 ? 4 * m.t ** 3 : 1 - (2 - 2 * m.t) ** 3 / 2;
-      this.s = m.from + (m.to - m.from) * u;
+      this.s = m.t >= 1 ? m.to : this.along(m.from, m.to, ease(m.t));
       if (m.t >= 1) {
         this.trip = null;
         ui.moving = false;
       }
-      const c = Math.min(CHAPTERS - 2, Math.floor(this.s));
-      const n = Math.round(DIALS[c] * (DIALS[c + 1] / DIALS[c]) ** (this.s - c));
+      const n = dialsAt(this.s);
       if (n !== ui.dials) ui.dials = n;
       this.dirty = busy = true;
+    }
+    if (this.flight) {
+      const f = this.flight;
+      f.t += dt / f.len;
+      this.aim = f.t >= 1 ? f.to : way(f.from, f.to, ease(f.t));
+      busy = true;
+      if (f.t >= 1) {
+        this.flight = null;
+        ui.flying = false;
+        f.then();
+      }
     }
 
     if (this.teach(dt, now)) busy = true;
 
     // the light changes softly
+    const k = 1 - Math.exp(-dt * (this.fast ? 14 : 11));
     let moved = 0;
-    const k = 1 - Math.exp(-dt * (this.fast > 0 ? 14 : 11));
+    const { light, want } = reader;
     for (let i = 0; i < 784; i++) {
-      const d = this.want[i] - this.light[i];
-      this.light[i] += d * k;
+      const d = want[i] - light[i];
+      light[i] += d * k;
       moved += Math.abs(d);
     }
-    const low = ui.at === 0 ? [LIGHT, 0, 0] : CARDS[ui.card].lights;
+    const low = ui.at === AT.one ? [LIGHT, 0, 0] : CARDS[ui.card].lights;
     for (let i = 0; i < 3; i++) {
-      const d = low[i] - this.low[i];
-      this.low[i] += d * k;
+      const d = low[i] - reader.low[i];
+      reader.low[i] += d * k;
       moved += Math.abs(d) * 4;
     }
     if (moved < 0.15) {
-      this.light.set(this.want);
-      this.low = [...low];
+      light.set(want);
+      reader.low = [...low];
     } else busy = true;
-    const ring = ui.done[0] && ui.at === 0 ? 0 : 1;
+    const ring = ui.done[0] && ui.at === AT.one ? 0 : 1;
     if (Math.abs(ring - this.ring) > 0.004) {
       this.ring += (ring - this.ring) * (1 - Math.exp(-dt * 5));
       busy = true;
@@ -550,11 +754,24 @@ class Story {
       busy = true;
     }
 
-    if (this.dirty || this.flashing) {
-      const soft = this.trip || this.fast > 0 || this.drag ? 1 : 1 - Math.exp(-dt * 16);
-      this.write(soft, !!this.trip);
+    // the writer writes as long as it has paper
+    if (this.s > AT.deep + 0.5 && this.s < AT.writer + 0.3 && writer.wished < 0 && this.lines > 0 && ui.book) {
+      this.lines -= writer.write(dt, 17);
       busy = true;
-      this.dirty = this.rest > 0.002;
+    }
+    if (this.s > AT.deep && writer.lamps(this.s, ui.dials, this.fast ? 0.4 : k * 1.6, 1)) busy = true;
+
+    const soft = this.trip || this.fast || this.drag ? 1 : 1 - Math.exp(-dt * 16);
+    if (this.dirty || reader.turning.hot > 0.01 || writer.turning.hot > 0.01) {
+      if (this.s < AT.writer || this.dirty) reader.write(this.s, ui.dials, soft, !!this.trip);
+      if (this.s > AT.deep) writer.put(ui.dials, soft, !!this.trip);
+      this.dirty = Math.max(reader.turning.rest * reader.board.gain, writer.turning.rest * writer.board.gain) > 0.002;
+      busy = true;
+    }
+    if (this.s > AT.writer) {
+      this.facts(now);
+      if (!this.place || this.flight) this.time += dt;
+      if (!this.place) busy = true; // the light on the plain never rests
     }
 
     this.draw();
@@ -562,86 +779,54 @@ class Story {
     else this.going = false;
   };
 
-  /** While Nudge is held: first one can follow every single one, then they come too fast to see. */
-  private teach(dt: number, now: number): boolean {
-    const b = this.board;
-    if (this.beat) {
-      const q = this.beat;
-      q.t += (dt * 1000) / q.len;
-      const back = clamp((q.t - 0.34) / 0.42, 0, 1);
-      b.back = [back, back > 0 && back < 1 ? clamp((q.len - 90) / 260, 0, 1) : 0];
-      this.gaps();
-      if (q.t >= 0.72 && !q.told) {
-        q.told = true;
-        this.nudge();
-      }
-      if (q.t >= 1) {
-        this.beat = null;
-        b.back = [0, 0];
-        this.judge();
-        if (ui.held) {
-          if (q.len > 1000 / Math.min(12, FASTEST[ui.at])) this.start();
-          else if (FASTEST[ui.at] <= 12) this.beat = { t: 0, len: 1000 / FASTEST[ui.at], told: false }, this.next();
-          else this.fast = 12;
-        }
-      }
-      return true;
-    }
-    if (!ui.held || this.fast <= 0) return false;
-    this.fast = Math.min(FASTEST[ui.at], this.fast * Math.exp(dt * 1.7));
-    this.owed = Math.min(this.owed + dt * this.fast, this.fast * 0.1 + 1);
-    const t0 = performance.now();
-    while (this.owed >= 1 && performance.now() - t0 < 8) {
-      // not every one of them is shown: a picture that changes more often than twice a second would only flicker
-      const n = ui.seen[ui.at];
-      const k = (n * 7919) % (LEARN / 10);
-      const i = ui.at === 2 ? (n % 2 ? k * 10 + OTHERS[(n >> 1) % 9] : k * 10 + FIRST) : (n * 7919) % LEARN;
-      if (now - this.showAt > 420) {
-        this.showAt = now;
-        this.lay(i);
-      }
-      const was = this.shown;
-      this.shown = i;
-      this.nudge();
-      this.shown = was;
-      this.owed--;
-    }
-    if (now - this.testAt > 200) {
-      this.testAt = now;
-      this.judge();
-    }
-    return true;
-  }
-  /** How much brighter each lamp should be, for the wish that runs back down. */
-  private gaps() {
-    const { board: b, glow } = this;
-    b.gap.fill(0);
-    const c = ui.at;
-    if (c < 4) for (let j = 0; j < 10; j++) b.gap[j] = this.wish(c, j) - glow[SIGNED + j];
-    else {
-      for (let d = 0; d < 10; d++) b.gap[FRONT + d] = this.wish(c, d) - glow[SIGNED + d];
-      const { dials } = this.deep.layers[1];
-      for (let i = 0; i < FRONT; i++) for (let d = 0; d < 10; d++) b.gap[i] += dials[d * 129 + i] * b.gap[FRONT + d];
-    }
-  }
-
   private draw() {
-    const { scene, board: b, size, poses } = this;
-    const c = Math.min(CHAPTERS - 2, Math.floor(this.s));
-    const { aim, pad } = stand(b, poses[c], poses[c + 1], this.s - c, ui.dials);
-    this.pad = pad;
+    const { scene, reader, writer, size, poses, s } = this;
+    const pad = (this.pad = stand(reader.board, poses, s, ui.dials));
+    const aim = this.aim ?? aimAt(poses, s);
     this.view = camera(aim, size.w, size.h);
-    this.lamps();
+    const near = Math.round(s);
+    const ring = near === AT.one ? this.ring : near === AT.three ? 1 : ui.mine || !this.pictures || near > AT.deep ? 0 : 1;
+    reader.lamps(s, ui.dials, ring, this.wish);
+    const { lamps } = reader.board;
+    if (this.spark > 0) lamps[(SIGNED + FIRST) * LAMP + 4] = Math.min(1, reader.glow[SIGNED + FIRST] + this.spark * 0.35);
     this.tell();
-    const { ink, pen, light } = this;
-    for (let q = 0; q < ink.length; q++) ink[q] = 255 * (ui.mine && !this.foreign ? Math.min(1, pen[q]) : light[Math.floor(q / (INK * 5)) * 28 + Math.floor((q % INK) / 5)]);
-    scene!.ink(ink);
+
+    const { ink, pen } = this;
+    if (s < AT.writer) {
+      for (let q = 0; q < ink.length; q++) ink[q] = 255 * (ui.mine && !this.foreign ? Math.min(1, pen[q]) : reader.light[Math.floor(q / (INK * 5)) * 28 + Math.floor((q % INK) / 5)]);
+      scene!.ink(ink);
+    }
     const shine: [number, number, number, number][] = [];
     for (let d = 0; d < 10; d++) {
       const o = (SIGNED + d) * LAMP;
-      if (d === FIRST || this.s > 2.02) shine.push([b.lamps[o], b.lamps[o + 1], b.lamps[o + 2], b.lamps[o + 4] * b.lamps[o + 3] ** 0 * 0.02]);
+      if (d === FIRST || s > 2.02) shine.push([lamps[o], lamps[o + 1], lamps[o + 2], lamps[o + 4] * 0.02]);
     }
-    scene!.draw({ w: size.w, h: size.h, dpr: Math.min(devicePixelRatio || 1, 2), camera: this.view, boards: [b], pad: [pad[0], pad[1], pad[2]], padOn: pad[3], shine, mirror: 0.1 * smooth((this.s - 3.5) * 2), bloom: 0.85, expose: 1.2 });
+    // the words lie over the reader while the writer is at work
+    reader.board.lit = 1 - 0.9 * smooth((s - 4.3) / 0.5) * (1 - smooth((s - AT.writer) / 0.12));
+    const over = s > AT.writer && ui.ready && ui.book;
+    reader.board.veil = writer.board.veil = 1 - smooth((s - AT.writer - 0.05) / 0.12);
+    if (over) {
+      const f = smooth((s - AT.writer) / 0.05);
+      writer.board.threads = 0.5 * (1 - f);
+      reader.board.threads *= 1 - f;
+    } else writer.board.threads = 0.5;
+    const boards = this.origin[0] || this.origin[1] || s >= AT.writer + 0.17 ? [] : s > AT.deep ? [reader.board, writer.board] : [reader.board];
+    scene!.draw({
+      w: size.w, h: size.h, dpr: Math.min(devicePixelRatio || 1, 2), camera: this.view, boards,
+      pad: [pad[0], pad[1], pad[2]], padOn: pad[3], shine, mirror: 0.1 * smooth((s - 3.5) * 2), bloom: 0.85, expose: 1.2,
+      plain: over ? this.sky() : undefined,
+    });
+  }
+  private sky() {
+    const p = plain(this.tall!);
+    const [a, b] = [p.across - 1, p.deep - 1];
+    const k = Math.max(1, ui.dials / PER_TILE);
+    const u = this.s >= AT.plain ? 1 : Math.min(1, (Math.sqrt((a + b) ** 2 + 4 * a * b * (k - 1)) - (a + b)) / (2 * a * b));
+    const far = Math.log(this.view!.eye[1] / 700) / Math.log(400);
+    return {
+      origin: this.origin, reach: [(a / 2) * u, (b / 2) * u] as Two, time: this.time, pin: this.pin, city: smooth(far),
+      extra: [p.extra.rows, p.extra.tiles, p.extra.dials, this.s >= AT.plain ? 1 : 0] as [number, number, number, number],
+    };
   }
 
   private toldAt = 0;
@@ -649,24 +834,37 @@ class Story {
   private tell() {
     const c = Math.round(this.s);
     const now = performance.now();
-    const { hand, low, light, glow } = this;
-    if (c < 2) {
-      ui.terms = (c === 0 ? [0] : [0, 1, 2]).map((i) => ({ light: low[i], dial: hand[i] }));
+    const { reader, writer } = this;
+    if (this.s > AT.deep) {
+      ui.text = writer.text;
+      ui.next = writer.wished < 0 ? '' : spell([writer.wished]);
+    }
+    if (c < AT.plate) {
+      ui.terms = (c === AT.one ? [0] : [0, 1, 2]).map((i) => ({ light: reader.low[i], dial: reader.hand[i] }));
       ui.more = 0;
-      ui.out = glow[SIGNED + FIRST];
+      ui.out = reader.glow[SIGNED + FIRST];
       return;
     }
-    let top = FIRST;
-    if (c > 2) for (let d = 0; d < 10; d++) if (glow[SIGNED + d] > glow[SIGNED + top]) top = d;
-    ui.sure = glow[SIGNED + top];
-    ui.says = ui.sure > 0.02 ? top : -1;
-    if (this.fast > 0 && now - this.toldAt < 140) return;
+    if (c === AT.plain) {
+      ui.terms = ui.spot ? [{ light: ui.spot.light, dial: ui.spot.dial }] : [];
+      ui.more = 0;
+      ui.out = ui.spot?.out ?? 0;
+      return;
+    }
+    const glow = c === AT.writer ? writer.glow : reader.glow.subarray(SIGNED);
+    let top = c === AT.plate ? FIRST : 0;
+    if (c > AT.plate) for (let d = 1; d < glow.length; d++) if (glow[d] > glow[top]) top = d;
+    if (c < AT.writer) {
+      ui.sure = glow[top];
+      ui.says = ui.sure > 0.02 ? top : -1;
+    }
+    if ((this.fast || c === AT.writer) && now - this.toldAt < 140) return;
     this.toldAt = now;
     const net = this.net(c);
     const last = net.layers[net.layers.length - 1];
-    const from = c === 4 ? glow : light;
-    const row = c === 2 ? 0 : top * (last.lights + 1);
-    const best: [number, number][] = [];
+    const from = c === AT.writer ? net.glow[0] : c === AT.deep ? reader.glow : reader.light;
+    const row = c === AT.plate ? 0 : top * (last.lights + 1);
+    const best: Two[] = [];
     for (let i = 0; i < last.lights; i++) {
       if (from[i] < 0.04) continue;
       const v = Math.abs(from[i] * last.dials[row + i]) + from[i] * 1e-4;
@@ -678,11 +876,20 @@ class Story {
     }
     ui.terms = best.map(([, i]) => ({ light: from[i], dial: last.dials[row + i] }));
     ui.more = last.lights + 1 - best.length;
-    ui.out = glow[SIGNED + (c === 2 ? FIRST : top)];
+    ui.out = glow[top];
   }
 
+  /** For tests: stands still at any moment of the way. */
+  peek(s: number) {
+    this.trip = null;
+    ui.moving = false;
+    this.s = s;
+    ui.dials = dialsAt(s);
+    this.dirty = true;
+    this.wake();
+  }
   /** For tests, and for words that lie on the picture: where a point of the table is on the screen, in CSS pixels. */
-  at(x: number, y: number, z: number): [number, number] {
+  at(x: number, y: number, z: number): Two {
     const [u, v] = project(this.view!, [x, y, z]);
     return [u * this.size.w, v * this.size.h];
   }
@@ -693,7 +900,7 @@ class Story {
     return this.scene?.gl.getError() ?? -1;
   }
   get plateAt() {
-    return [...this.board.plates.subarray(FIRST * PLATE, FIRST * PLATE + 3)];
+    return [...this.reader.board.plates.subarray(FIRST * PLATE, FIRST * PLATE + 3)];
   }
 }
 export const story = new Story();

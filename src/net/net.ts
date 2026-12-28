@@ -44,14 +44,15 @@ export class Net {
   private bright: Float32Array;
   private on = 0;
 
-  constructor(readonly sizes: number[], seed = 1) {
+  /** `on` is how many of its lights are usually on: the more, the closer to zero its dials start. */
+  constructor(readonly sizes: number[], seed = 1, on = 110) {
     const r = dice(seed);
     this.layers = sizes.slice(1).map((lamps, l) => {
       const lights = sizes[l];
       const dials = new Float32Array(lamps * (lights + 1));
       // One layer can start with every dial at zero. Lamps that feed lamps need a little disorder, or they would all learn the same.
       if (sizes.length > 2) {
-        const k = l === 0 ? 0.9 / Math.sqrt(sizes[0]) : 0.34 / Math.sqrt(lights);
+        const k = l === 0 ? 0.36 / Math.sqrt(on) : 0.3 / Math.sqrt(lights);
         for (let j = 0; j < lamps; j++) for (let i = 0; i < lights; i++) dials[j * (lights + 1) + i] = (r() + r() + r() - 1.5) * 1.4 * k;
       }
       return { lights, lamps, dials };

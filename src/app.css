@@ -24,6 +24,9 @@ button { font: inherit; color: inherit; cursor: pointer; -webkit-tap-highlight-c
 /* the page: the scene fills it, the words lie on it */
 canvas { position: fixed; inset: 0; width: 100vw; height: 100dvh; touch-action: none; }
 main { position: fixed; inset: 0; pointer-events: none; display: grid; }
+/* where the scene runs under the words, it is darker there */
+.shade { position: fixed; inset: 0; pointer-events: none; opacity: 0; transition: opacity 0.7s; background: linear-gradient(90deg, rgb(4 4 5 / 0.92) 0, rgb(4 4 5 / 0.8) 22%, rgb(4 4 5 / 0) 40%); }
+.shade.on { opacity: 0.55; } .shade.full { opacity: 1; }
 main button { pointer-events: auto; }
 .say { position: absolute; left: var(--edge); top: clamp(18px, 5.4vh, 74px); width: clamp(280px, 27vw, 660px); }
 h1 { margin: 0; font-weight: 420; font-size: clamp(17px, 1.15vw, 26px); color: var(--dim); line-height: 1.05; }
@@ -32,7 +35,7 @@ h1 b { display: block; font-weight: 300; font-size: clamp(46px, 4.5vw, 112px); l
 .score { margin: 0.8em 0 0; color: var(--dim); font-size: clamp(16px, 1.05vw, 25px); font-variant-numeric: tabular-nums; }
 .score b { font-weight: 560; color: var(--ink); }
 .do { position: absolute; left: var(--edge); bottom: clamp(86px, 13vh, 150px); width: clamp(280px, 27vw, 660px); display: flex; flex-direction: column; gap: clamp(14px, 1.2vw, 28px); }
-.last .do { bottom: auto; top: 44vh; }
+.deep .do { bottom: auto; top: 44vh; }
 .sum { margin: 0; font-size: clamp(18px, 1.3vw, 32px); font-variant-numeric: tabular-nums; line-height: 1.5; }
 .sum i { font-style: normal; color: var(--dim); margin: 0 0.32em; }
 .sum .t { white-space: nowrap; }
@@ -65,10 +68,15 @@ nav i { width: 9px; height: 9px; border-radius: 50%; background: #6b655b; } nav 
   h1 { display: flex; align-items: baseline; gap: 0.4em; font-size: 18px; } h1 b { font-size: 38px; }
   .line { margin-top: 0.5em; font-size: 17.5px; line-height: 1.36; max-width: none; }
   .score { position: absolute; right: 0; top: 0.75em; margin: 0; font-size: 15.5px; text-align: right; line-height: 1.2; } .score b { display: block; }
-  .do, .last .do { left: 20px; right: 20px; width: auto; top: auto; bottom: calc(14px + env(safe-area-inset-bottom)); gap: 12px; }
+  .do, .deep .do { left: 20px; right: 20px; width: auto; top: auto; bottom: calc(14px + env(safe-area-inset-bottom)); gap: 12px; }
   .sum { text-align: center; font-size: 18.5px; white-space: nowrap; }
   .keys { flex-wrap: nowrap; gap: 9px; } .nudge { flex: 1.25; } .next { flex: 1; padding-inline: 0.6em; white-space: nowrap; } .nudge, .next { font-size: 18.5px; }
   .again { order: -1; width: 50px; height: 50px; flex: none; justify-content: center; padding: 0; border-radius: 50%; color: var(--ink); background: rgb(255 255 255 / 0.07); box-shadow: inset 0 0 0 1.5px rgb(255 255 255 / 0.2); } .again span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .brush { position: fixed; right: 8px; top: 38dvh; flex-direction: column; background: none; gap: 10px; padding: 0; } .brush button { flex-direction: column; gap: 7px; padding: 9px 6px 7px; border-radius: 18px; width: 72px; font-size: 14.5px; } .brush i { width: 30px; height: 30px; }
-  nav { left: 10px; right: 10px; bottom: auto; top: calc(6px + env(safe-area-inset-top)); margin: 0; justify-content: space-between; gap: 0; } nav button { padding: 10px 6px; gap: 6px; font-size: 14.5px; }
+  nav { left: 8px; right: 8px; bottom: auto; top: env(safe-area-inset-top); margin: 0; gap: 0; } nav button { flex: 1; justify-content: center; padding: 17px 0; } nav span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } nav i { width: 8px; height: 8px; } nav .here i { width: 26px; border-radius: 5px; }
 }
+
+/* what the writer writes: it has eight letters before its eyes, the rest is already behind it */
+.strip { position: absolute; left: calc(clamp(280px, 27vw, 660px) + 2 * var(--edge)); right: var(--edge); bottom: clamp(70px, 11vh, 130px); margin: 0; height: 1.5em; font-size: clamp(24px, 2.7vw, 66px); line-height: 1.5; font-variation-settings: 'MONO' 1; font-weight: 380; white-space: pre; overflow: hidden; display: flex; justify-content: flex-end; -webkit-mask-image: linear-gradient(90deg, transparent, #000 45%); mask-image: linear-gradient(90deg, transparent, #000 45%); padding-right: 8%; }
+.strip span { color: #8b8478; } .strip b { font-weight: 560; color: var(--ink); } .strip i { font-style: normal; color: var(--amber); min-width: 0.62em; } .strip .bar { width: 0.09em; min-width: 0; height: 1.05em; margin: 0.22em 0.53em 0 0.06em; background: var(--amber); }
+@media (max-aspect-ratio: 1/1) { .shade { background: linear-gradient(180deg, rgb(4 4 5 / 0.94) 0, rgb(4 4 5 / 0.85) 150px, rgb(4 4 5 / 0) 235px, rgb(4 4 5 / 0) calc(100% - 210px), rgb(4 4 5 / 0.9) calc(100% - 90px)); } .strip { left: 0; right: 0; bottom: calc(118px + env(safe-area-inset-bottom)); font-size: 25px; padding-right: 26px; } }

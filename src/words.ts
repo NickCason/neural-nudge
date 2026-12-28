@@ -1,7 +1,8 @@
 /** What the page says, chapter by chapter: one thought at a time, in plain words. */
 import { ui } from './story/story.svelte';
+import { AT } from './story/table';
 
-export const NAMES = ['one dial', 'three dials', 'one plate', 'ten plates', 'lamps that feed lamps'];
+export const NAMES = ['one dial', 'three dials', 'one plate', 'ten plates', 'lamps that feed lamps', 'it writes', 'the plain'];
 
 export function words(): string {
   switch (ui.at) {
@@ -21,6 +22,17 @@ export function words(): string {
       if (ui.mine && ui.done[3]) return ui.says < 0 ? 'All dark: nothing in it looks like a digit to these dials.' : 'Now write a letter, a T or a U. It will call it a digit and shine, because digits are all it has.';
       if (ui.done[3]) return 'Your turn: write a digit on the pad. The brightest lamp is its answer.';
       return `Ten plates, one for each digit. The brightest lamp is the answer. ${ui.seen[2] ? 'Only the 3 has learned anything so far' : 'They know nothing yet'}: hold Nudge.`;
+    case AT.writer:
+      if (ui.next) return 'It sees eight letters of an old book and has to guess the next one. The ring shows which it was.';
+      if (ui.seen[5] > 60000) return 'It has never been told what a word is. It guesses the next letter, takes its guess, and guesses again.';
+      if (ui.seen[5]) return 'These are its own words, one guessed letter after the other. Keep holding: it is still reading.';
+      return 'Now the lamps stand for letters. 124,955 more dials, the same rule, and one task: guess the next letter. Hold Nudge.';
+    case AT.plain:
+      if (ui.spot?.home) return 'Your first dial, still where you left it. No picture ever has light in this corner, so no nudge ever turned it.';
+      if (ui.spot) return 'One of 175 billion. It lets a part of the light through. No dial here does anything else.';
+      if (ui.down) return '';
+      if (ui.moving) return '';
+      return 'So many dials had GPT-3 in the year 2020. Its own are a secret; these are yours, repeated. Touch it anywhere.';
     default:
       if (ui.mine && ui.seen[4]) return 'Your picture goes to 128 lamps, and those lamps are the picture for the last ten.';
       if (ui.done[4]) return 'Every plate has found something of its own to look for. Nobody chose what. Write something.';
