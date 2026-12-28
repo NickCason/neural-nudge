@@ -12,7 +12,7 @@ import { AT, FRONT, grids, HOME, MID, placeOf } from '../story/table';
 import { newNet, spell } from '../story/writer';
 import { type Aim, fitAll, type V3 } from '../view/camera';
 import { LAMP, PLATE } from '../view/scene';
-import { Dots, MOST, ORDER, says, shortest, type Spot } from './dots';
+import { Dots, ENOUGH, MOST, ORDER, says, shortest, type Spot } from './dots';
 import { Duel } from './letters';
 import { LEAST, Pulled } from './pull';
 
@@ -52,6 +52,8 @@ export const play = $state({
     parts: [] as number[],
     own: 0,
     light: 0,
+    /** The brightest of the other lamps, if it is as bright as this one; otherwise -1. */
+    rival: -1,
     solved: false,
     /** The solution was shown, not found. */
     shown: false,
@@ -182,6 +184,7 @@ class TwoDots implements Game {
     const sums = reader.ten.sums[0];
     const { dots: parts, own } = dots.parts(reader.ten, d.target);
     [d.parts, d.own, d.light] = [parts, own, Math.max(0, Math.min(1, sums[d.target]))];
+    d.rival = sums[d.target] < ENOUGH ? -1 : sums.findIndex((s, j) => j !== d.target && Math.min(1, s) >= d.light);
     if (!d.solved && dots.at.length && !this.coming.length && says(sums, d.target)) {
       d.solved = true;
       this.held = -1;

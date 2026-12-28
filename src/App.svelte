@@ -51,6 +51,7 @@
         ac = new AudioContext({ latencyHint: 'interactive' });
         ears = new Ears(ac);
         ears.mute(!sound);
+        void ears.prepare();
       } catch {
         return;
       }

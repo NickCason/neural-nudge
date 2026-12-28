@@ -16,6 +16,8 @@
     ['nudge', 'one step of gradient descent. How far it turns a dial is the learning rate.'],
     ['holding Nudge', 'training.'],
     ['the 100 it is tried on', 'test set. It is never nudged with those.'],
+    ['two dots that pass for a 4', 'an adversarial example. Far larger networks can be fooled too; it only takes more care.'],
+    ['pulling lamps', 'pruning. Nudging what is left is fine-tuning.'],
     ['guessing letter after letter', 'a language model. The ones you can chat with guess pieces of words instead of letters.'],
   ];
 </script>

@@ -6,6 +6,8 @@
  */
 export type Heard = 'tick' | 'tune' | 'match' | 'turned' | 'rain' | 'letter' | 'pen' | 'wind' | 'sea' | 'dot' | 'pulled' | 'fell' | 'right' | 'wrong';
 
+/** Drops a second, and how loud each may be: many nudges, few of them, and the plain. */
+const RAIN = { pour: [2600, 0.1], drip: [70, 0.42], sea: [900, 0.14] };
 const clamp = (v: number, a = 0, b = 1) => Math.max(a, Math.min(b, v));
 
 export class Ears {
@@ -110,19 +112,45 @@ export class Ears {
     l.gain.gain.setTargetAtTime(loud, c.currentTime, soft);
     if (colour) l.tone!.frequency.setTargetAtTime(colour, c.currentTime, soft);
   }
-  /** Drops: each a tiny ring that dies at once. `many` a second. */
-  private drops(many: number, loud: number) {
-    return this.buffer(3, (d, rate) => {
-      for (let n = 0; n < many * 3; n++) {
-        const at = Math.floor(Math.random() * d.length);
-        const f = 1500 + 6200 * Math.random() ** 1.6;
-        const long = (0.0025 + 0.012 * Math.random()) * rate;
-        const a = loud * (0.15 + Math.random() ** 4);
-        const w = (2 * Math.PI * f) / rate;
-        for (let i = 0; i < long * 5; i++) d[(at + i) % d.length] += a * Math.sin(w * i) * Math.exp(-i / long);
+  /** Adds so many drops to three seconds of sound: each a tiny ring that dies at once. */
+  private drip(d: Float32Array, many: number, loud: number) {
+    const rate = this.c.sampleRate;
+    for (let n = 0; n < many; n++) {
+      const w = (2 * Math.PI * (1500 + 6200 * Math.random() ** 1.6)) / rate;
+      const long = (0.0025 + 0.012 * Math.random()) * rate;
+      // every value follows from the two before it: a sine and a power for each of them would take twenty times as long
+      const dies = Math.exp(-1 / long);
+      const [k, q] = [2 * dies * Math.cos(w), dies * dies];
+      let was = 0;
+      let is = loud * (0.15 + Math.random() ** 4) * dies * Math.sin(w);
+      let at = Math.floor(Math.random() * d.length);
+      for (let i = 1; i < long * 5; i++) {
+        if (++at >= d.length) at = 0;
+        d[at] += is;
+        const next = k * is - q * was;
+        was = is;
+        is = next;
       }
-    }, 2);
+    }
   }
+  /** The rain: whatever has not been made yet is made now. */
+  private rain(name: keyof typeof RAIN): AudioBuffer {
+    const [many, loud] = RAIN[name];
+    return this.made.get(name) ?? this.buffer(3, (d) => this.drip(d, many * 3, loud), 2);
+  }
+  /** Rain is made of many thousand drops. They are worked out a few at a time as soon as there is sound, so that nobody has to wait for them later. */
+  async prepare() {
+    for (const [name, [many, loud]] of Object.entries(RAIN)) {
+      const b = this.buffer(3, () => {}, 2);
+      for (let k = 0; k < 2; k++)
+        for (let left = many * 3; left > 0; left -= 400) {
+          this.drip(b.getChannelData(k), Math.min(400, left), loud);
+          await new Promise((r) => setTimeout(r, 12));
+        }
+      this.made.set(name, b);
+    }
+  }
+  private made = new Map<string, AudioBuffer>();
 
   hear(what: Heard, much = 0, more = 0) {
     const { c } = this;
@@ -176,8 +204,8 @@ export class Ears {
     } else if (what === 'rain') {
       // much: how many nudges (0 to 1), more: how wrong it still is (0 to 1)
       const wrong = clamp(more * 1.5);
-      this.loop('pour', () => this.drops(2600, 0.10), much * wrong * 0.55, 5200 + 5000 * wrong, much ? 0.16 : 0.32);
-      this.loop('drip', () => this.drops(70, 0.42), much * (0.16 + 0.34 * wrong), 9000, much ? 0.16 : 0.5);
+      this.loop('pour', () => this.rain('pour'), much * wrong * 0.55, 5200 + 5000 * wrong, much ? 0.16 : 0.32);
+      this.loop('drip', () => this.rain('drip'), much * (0.16 + 0.34 * wrong), 9000, much ? 0.16 : 0.5);
     } else if (what === 'letter') {
       this.letters++;
       this.grain(t, much ? 0.022 : 0.05 + 0.02 * Math.random(), much ? 1100 : 2100 + 700 * Math.random(), 0.02, much ? 120 : 260, 0.25);
@@ -196,15 +224,15 @@ export class Ears {
       const g = c.createGain();
       o.frequency.setValueAtTime(96, t);
       o.frequency.exponentialRampToValueAtTime(38, t + 0.5);
-      g.gain.setValueAtTime(0.34, t);
+      g.gain.setValueAtTime(0.15, t);
       g.gain.exponentialRampToValueAtTime(1e-4, t + 0.75);
       o.connect(g).connect(this.out);
       o.start(t);
       o.stop(t + 0.8);
       for (let i = 0; i < 22; i++) {
         const at = t + 0.03 + 0.85 * (i / 22) ** 1.4 + 0.03 * Math.random();
-        if (i % 3) this.grain(at, 0.07 * (1 - i / 30), 2600 - 70 * i, 0.03, 0, Math.random() * 1.4 - 0.7);
-        else this.ring(at, 1500 - 45 * i, 0.03, 0.2);
+        if (i % 3) this.grain(at, 0.055 * (1 - i / 30), 2600 - 70 * i, 0.03, 0, Math.random() * 1.4 - 0.7);
+        else this.ring(at, 1500 - 45 * i, 0.024, 0.2);
       }
     } else if (what === 'right') {
       this.ring(t, 784, 0.055, 0.5);
@@ -214,7 +242,7 @@ export class Ears {
     } else if (what === 'wind') {
       this.loop('wind', () => this.noise, clamp(much) * 0.13, 130 + 900 * clamp(much) ** 1.5, 0.18);
     } else if (what === 'sea') {
-      this.loop('sea', () => this.drops(900, 0.14), much * 0.17, 3400, 0.9);
+      this.loop('sea', () => this.rain('sea'), much * 0.17, 3400, 0.9);
     }
   }
 }

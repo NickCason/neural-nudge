@@ -7,7 +7,7 @@ import { type Book, FIRST, type Kind, lesson, OTHERS, picture, read, WINDOW } fr
 import { lamp, Net } from '../net/net';
 import { fit, lightsOf, type Pictures } from '../net/pictures';
 import { School } from '../net/school';
-import { type Aim, camera, type Camera, onTable, project } from '../view/camera';
+import { type Aim, between, camera, type Camera, onTable, project } from '../view/camera';
 import { KINDS_OF_LIGHT, VARIANTS } from '../view/plain';
 import { FlatScene } from '../view/flat';
 import { LAMP, PLATE, Scene } from '../view/scene';
@@ -164,6 +164,7 @@ class Story {
   private origin: Two = [0, 0];
   private aim: Aim | null = null;
   private flight: { from: Aim; to: Aim; t: number; len: number; then: () => void } | null = null;
+  private back: { from: Aim; t: number } | null = null;
   private place: Place | null = null;
   private pin: [number, number, number] = [0, 0, 0];
   private time = 4;
@@ -285,6 +286,7 @@ class Story {
     this.school.drop();
     this.game = g;
     g.begin();
+    this.back = null;
     const to = this.seen();
     if (to) this.launch(aimAt(this.poses, this.s), to, () => {});
     this.wake();
@@ -299,7 +301,10 @@ class Story {
     this.game = null;
     this.dirty = this.stale = true;
     this.judge();
-    if (this.aim) this.launch(this.aim, aimAt(this.poses, this.s), () => (this.aim = null), 0.7);
+    // the camera goes back on the way, wherever the walk goes on to
+    if (this.aim) this.back = { from: this.aim, t: 0 };
+    this.aim = this.flight = null;
+    ui.flying = false;
     this.wake();
   }
 
@@ -307,8 +312,8 @@ class Story {
     const to = clamp(chapter, 0, CHAPTERS - 1);
     this.stop();
     if (this.place || this.flight) {
-      // first up from the plain, or back from a game, then on
-      if (to === AT.plain && ui.at === AT.plain) return this.surface();
+      // first up from the plain, then on
+      if (to === AT.plain) return this.surface();
       if (this.place) this.surface(() => this.go(to), 0.5);
       else {
         const { then } = this.flight!;
@@ -966,6 +971,11 @@ class Story {
       }
     }
 
+    if (this.back) {
+      this.back.t += calm() ? 1 : dt / 0.9;
+      if (this.back.t >= 1) this.back = null;
+      busy = true;
+    }
     if (this.hint) {
       this.hint.t += dt / 1.9;
       reader.hand[0] = this.hint.t < 1 ? 0.2 * Math.sin(Math.PI * this.hint.t) ** 2 : 0;
@@ -1055,7 +1065,8 @@ class Story {
     const { scene, reader, writer, size, poses, s } = this;
     const own = stand(reader.board, poses, s, ui.dials);
     const pad = (this.pad = this.game?.pad ?? own);
-    const aim = this.aim ?? aimAt(poses, s);
+    const { back } = this;
+    const aim = this.aim ?? (back ? between(back.from, aimAt(poses, s), ease(back.t)) : aimAt(poses, s));
     this.view = camera(aim, size.w, size.h);
     const near = Math.round(s);
     const ring = this.game ? +this.game.rings : near === AT.one ? this.ring : near === AT.three ? 1 : ui.mine || !this.pictures || near > AT.deep ? 0 : 1;

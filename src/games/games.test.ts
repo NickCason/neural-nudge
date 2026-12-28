@@ -2,7 +2,7 @@ import text from '../../public/data/alice.txt?raw';
 import { describe, expect, it } from 'vitest';
 import { Book, lesson, WINDOW } from '../net/lesson';
 import { dice, Net } from '../net/net';
-import { Dots, INK, R, says, shortest, type Spot } from './dots';
+import { Dots, ENOUGH, INK, R, says, shortest, type Spot } from './dots';
 import { Duel, ROUNDS } from './letters';
 import { Pulled, WITH } from './pull';
 
@@ -75,7 +75,7 @@ describe('two dots', () => {
           d.draw(new Float32Array(INK * INK));
           const s = lookAt(net, d.light);
           // the search looks from cell to cell: between two cells there may be a hair more
-          if (says(s, t)) expect(s[t]).toBeLessThan(0.84);
+          if (says(s, t)) expect(s[t]).toBeLessThan(ENOUGH + 0.05);
         }
       }
     }

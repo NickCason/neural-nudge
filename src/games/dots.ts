@@ -9,9 +9,9 @@ import type { Net } from '../net/net';
 const CELLS = 28;
 export const INK = CELLS * 5;
 /** The radius of a dot, in cells. */
-export const R = 2.6;
-/** So much light the lamp needs; and it has to be the brightest. */
-export const ENOUGH = 0.8;
+export const R = 2.2;
+/** The lamp has to be as bright as its ring, and no other one may be: then two dots are the answer for most digits. */
+export const ENOUGH = 0.995;
 /** More dots than this would be writing. */
 export const MOST = 9;
 /** A place on the pad, in cells from its left and rear edge. */
@@ -81,51 +81,76 @@ export function says(sums: ArrayLike<number>, t: number): boolean {
   return sums[t] >= ENOUGH;
 }
 
+/** All places for a dot, so many cells apart, and what a dot gives each of the ten lamps there: ten numbers a place. */
+function places(dials: Float32Array, step: number): { spots: Spot[]; gives: Float32Array } {
+  const spots: Spot[] = [];
+  for (let y = 2.5; y < 26; y += step) for (let x = 2.5; x < 26; x += step) spots.push([x, y]);
+  // A dot leaves the same mark wherever it is put, apart from where in its cell its middle lies: so few marks are enough.
+  const marks = new Map<number, { dx: number; dy: number; v: number }[]>();
+  const mark = (x: number, y: number) => {
+    const [fx, fy] = [x % 1, y % 1];
+    const key = fx * 64 + fy;
+    let m = marks.get(key);
+    if (!m) {
+      const sum = new Map<number, number>();
+      stamp([14 + fx, 14 + fy], (i, v) => sum.set(cell(i), (sum.get(cell(i)) ?? 0) + v / 25));
+      m = [...sum].map(([c, v]) => ({ dx: (c % CELLS) - 14, dy: Math.floor(c / CELLS) - 14, v }));
+      marks.set(key, m);
+    }
+    return m;
+  };
+  const gives = new Float32Array(spots.length * 10);
+  spots.forEach(([x, y], n) => {
+    for (const { dx, dy, v } of mark(x, y)) {
+      const [a, b] = [Math.floor(x) + dx, Math.floor(y) + dy];
+      if (a < 0 || b < 0 || a >= CELLS || b >= CELLS) continue;
+      for (let j = 0; j < 10; j++) gives[n * 10 + j] += v * dials[j * 785 + b * CELLS + a];
+    }
+  });
+  return { spots, gives };
+}
+
 /**
  * Looks for the shortest way to make these ten plates say `t`: every place for one dot, every pair of places, then the most
  * promising pairs with every third and fourth place. Null if four are not enough.
  */
 export function shortest(net: Net, t: number): Spot[] | null {
   const { dials } = net.layers[0];
-  const give = (spot: Spot) => {
-    const v = new Float32Array(10);
-    stamp(spot, (i, w) => {
-      const c = cell(i);
-      for (let j = 0; j < 10; j++) v[j] += (w / 25) * dials[j * 785 + c];
-    });
-    return v;
-  };
-  type Way = { dots: Spot[]; sums: Float32Array; lead: number };
-  const places = (step: number) => {
-    const all: { spot: Spot; gives: Float32Array }[] = [];
-    for (let y = 2.5; y < 26; y += step) for (let x = 2.5; x < 26; x += step) all.push({ spot: [x, y], gives: give([x, y]) });
-    return all;
-  };
-  const coarse = places(1);
-  let from: Way[] = [{ dots: [], sums: Float32Array.from({ length: 10 }, (_, j) => dials[j * 785 + 784]), lead: 0 }];
+  type Way = { dots: Spot[]; last: number; sums: Float32Array; lead: number };
+  const own = Float32Array.from({ length: 10 }, (_, j) => dials[j * 785 + 784]);
+  const coarse = places(dials, 1);
+  let from: Way[] = [{ dots: [], last: -1, sums: own, lead: 0 }];
   for (let n = 1; n <= 4; n++) {
+    const { spots, gives } = n === 1 ? places(dials, 0.5) : coarse;
     let found: Way | null = null;
     let next: Way[] = [];
     let least = -Infinity;
-    for (const w of from)
-      for (const { spot, gives } of n === 1 ? places(0.5) : coarse) {
-        const far = w.dots.every(([a, b]) => Math.hypot(a - spot[0], b - spot[1]) >= 2 * R);
-        if (!far) continue;
+    for (const w of from) {
+      const { sums, dots } = w;
+      // two dots are the same pair in either order
+      for (let k = n === 2 ? w.last + 1 : 0; k < spots.length; k++) {
+        const mine = sums[t] + gives[k * 10 + t];
         let other = 0;
-        for (let j = 0; j < 10; j++) if (j !== t) other = Math.max(other, w.sums[j] + gives[j]);
-        const lead = Math.min(1, w.sums[t] + gives[t]) - other;
-        const done = lead > 0 && w.sums[t] + gives[t] >= ENOUGH;
+        for (let j = 0; j < 10; j++) {
+          const v = sums[j] + gives[k * 10 + j];
+          if (j !== t && v > other) other = v;
+        }
+        const lead = (mine < 1 ? mine : 1) - other;
+        const done = lead > 0 && mine >= ENOUGH;
         if (done ? found && lead <= found.lead : found || lead <= least) continue;
-        const way = { dots: [...w.dots, spot], sums: w.sums.map((v, j) => v + gives[j]), lead };
+        const [x, y] = spots[k];
+        if (dots.some(([a, b]) => (a - x) ** 2 + (b - y) ** 2 < 4 * R * R)) continue;
+        const way: Way = { dots: [...dots, spots[k]], last: k, sums: sums.map((v, j) => v + gives[k * 10 + j]), lead };
         if (done) found = way;
         else if (next.push(way) >= 1200) {
           next = next.sort((a, b) => b.lead - a.lead).slice(0, 300);
           least = next[299].lead;
         }
       }
+    }
     if (found) return found.dots;
     // for two dots every pair is tried; after that only the best are taken further
-    from = n === 1 ? coarse.map(({ spot, gives }) => ({ dots: [spot], sums: from[0].sums.map((v, j) => v + gives[j]), lead: 0 })) : next.sort((a, b) => b.lead - a.lead).slice(0, 120);
+    from = n === 1 ? coarse.spots.map((spot, k) => ({ dots: [spot], last: k, sums: own.map((v, j) => v + coarse.gives[k * 10 + j]), lead: 0 })) : next.sort((a, b) => b.lead - a.lead).slice(0, 120);
   }
   return null;
 }

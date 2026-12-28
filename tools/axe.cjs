@@ -29,7 +29,7 @@ const DIALS = [1, 3, 785, 7850, 101770, 226725, 175000000000];
     for (const [name, d] of [['dots', 7850], ['pull', 101770], ['letters', 226725]]) {
       await p.evaluate((x) => { location.hash = '#' + x; }, d);
       await p.waitForTimeout(200);
-      await p.waitForFunction(() => !ui.moving, null, { timeout: 40000 });
+      await p.waitForFunction((d) => ui.dials === d && !ui.moving, d, { timeout: 40000 });
       await p.waitForTimeout(300);
       await p.locator('.game').click();
       await p.waitForFunction(() => play.on && !play.warming && !ui.flying && (play.on !== 'letters' || play.letters.phase === 'ask'), null, { timeout: 40000 });

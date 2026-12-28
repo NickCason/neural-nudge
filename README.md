@@ -19,6 +19,19 @@ multiplication. From there it is one long pull back:
 | 226,725 | A second network learns to write from *Alice in Wonderland*, one guessed letter after the other. |
 | 175,000,000,000 | As many as GPT-3 had. Every one of them can be visited, and each does one multiplication. |
 
+Three of the stops can be played with, and what wins the game is what the stop is about:
+
+- **[Two dots](https://nickcason.github.io/neural-nudge/#two-dots)** (7,850): make the ten plates say a 4 with as few dots
+  as possible. Two are enough for most digits, because a lamp only adds up light.
+- **[Pull the lamps](https://nickcason.github.io/neural-nudge/#pull-the-lamps)** (101,770): take lamp after lamp out of the
+  reader, as long as it still reads 80 of 100. About eighty of the 128 can go without anybody looking closely. Nudge in
+  between, and the others take over: then about ten will do.
+- **[Next letter](https://nickcason.github.io/neural-nudge/#next-letter)** (226,725): you and a new writer guess the same
+  twenty letters of a page it has never seen. It learns while you think.
+
+If the plates know too little to be played with, they learn for a moment first. Apart from that a game leaves the visitor's
+own networks alone: they are put back exactly as they were.
+
 ## What is true about it
 
 Everything. There are three rules and no others, not even hidden ones ([`src/net/net.ts`](src/net/net.ts)):
@@ -42,6 +55,8 @@ two networks 771,860 times, plus a corner of one more. That is said in the app a
 - [`src/view/`](src/view) — WebGL2 without a library. The dial is not a model but a formula: an iris whose open *area* is
   its value, correct for any eye. The plain has no geometry either: every pixel works out which copy, which plate and which
   dial it looks at.
+- [`src/games/`](src/games) — the rules of the three games, each a few lines that can be tested without a picture, and how
+  they are played on the table ([`play.svelte.ts`](src/games/play.svelte.ts)).
 - [`src/words.ts`](src/words.ts) — every sentence, in one place.
 
 Svelte 5, TypeScript, Vite. No other runtime dependency, no server, no tracking; it works offline once it has loaded.
@@ -54,7 +69,7 @@ npm run build        # type check and build to dist/
 ```
 
 Against a running build: `node tools/e2e.cjs <address> chromium|firefox|webkit wide|phone` goes through everything the way a
-visitor would, `tools/axe.cjs` checks the accessibility rules, `tools/contrast.mjs` measures every word against the picture
+visitor would, `tools/games.cjs` plays the games, `tools/axe.cjs` checks the accessibility rules, `tools/contrast.mjs` measures every word against the picture
 behind it, `tools/offline.cjs` pulls the plug.
 
 ## Sources
