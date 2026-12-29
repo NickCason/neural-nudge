@@ -19,8 +19,11 @@ multiplication. From there it is one long pull back:
 | 226,725 | A second network learns to write from *Alice in Wonderland*, one guessed letter after the other. |
 | 175,000,000,000 | As many as GPT-3 had. Every one of them can be visited, and each does one multiplication. |
 
-Three of the stops can be played with, and what wins the game is what the stop is about:
+Four of the stops can be played with, and what wins the game is what the stop is about:
 
+- **[Your own sign](https://nickcason.github.io/neural-nudge/#your-own-sign)** (785): draw a heart, a star or your initial
+  five times, then choose what the plate is shown. With nothing but yours it says yes to nearly everything, with nothing but
+  what others wrote it forgets yours, in turns it learns both. Then somebody else tries to read your sign in the dials.
 - **[Two dots](https://nickcason.github.io/neural-nudge/#two-dots)** (7,850): make the ten plates say a 4 with as few dots
   as possible. Two are enough for most digits, because a lamp only adds up light.
 - **[Pull the lamps](https://nickcason.github.io/neural-nudge/#pull-the-lamps)** (101,770): take lamp after lamp out of the

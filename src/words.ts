@@ -2,13 +2,14 @@
 import { ROUNDS } from './games/letters';
 import { type Name, play } from './games/play.svelte';
 import { LEAST, WITH } from './games/pull';
+import { FEW, FIVE, YES } from './games/sign';
 import { ui } from './story/story.svelte';
 import { AT } from './story/table';
 
 export const NAMES = ['one dial', 'three dials', 'one plate', 'ten plates', 'lamps that feed lamps', 'it writes', 'the plain'];
 
 /** What the games are called, in the middle of a sentence. */
-export const GAMES: Record<Name, string> = { dots: 'two dots', pull: 'pull the lamps', letters: 'next letter' };
+export const GAMES: Record<Name, string> = { sign: 'your own sign', dots: 'two dots', pull: 'pull the lamps', letters: 'next letter' };
 const COUNT = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'];
 const first = (s: string) => s[0].toUpperCase() + s.slice(1);
 /** A 4, but an 8. */
@@ -19,6 +20,26 @@ export const dots = (n: number) => `${COUNT[n] ?? n} ${n === 1 ? 'dot' : 'dots'}
 
 /** What is said in a game. Two lines on a phone, no more. */
 export function rules(): string {
+  if (play.on === 'sign') {
+    const { phase, marks, taken, knows, last, hold, turns, verdict, tries, inAt } = play.sign;
+    const lit = marks.filter((m) => m.light > YES).length;
+    if (phase === 'draw') {
+      if (!marks.length) return 'Draw a sign of your own on the pad: a heart, a star, your initial. Five times in all.';
+      return marks.length === FIVE - 1 ? 'Once more. It learns from what stays the same in all five.' : `${first(COUNT[FIVE - marks.length])} more. It does not matter if they differ a little.`;
+    }
+    if (phase === 'guest') {
+      if (inAt) return `In, with try ${inAt}. What it was shown can be read in its dials, by anybody who has them.`;
+      if (tries) return 'No. Look at the dials again: where is it amber, where is it blue?';
+      return 'Now somebody who has not seen your sign: can they read it in the dials, and draw it?';
+    }
+    if (!last) return 'Now teach it. Hold Yours, and look into the dials.';
+    if (verdict && !hold) return verdict === 'yes' ? (taken > FEW ? 'Yes. But it says yes to much that is not yours. Show it more of the others.' : 'Yes, it takes this for your sign. Was it? If not, it needs more of the others.') : 'No, it does not take this for your sign. If it was, show it yours again.';
+    if (knows && turns > 1) return 'It knows yours and leaves the others out. Draw it again, and then something else.';
+    if (last === 'yours') return lit < FIVE ? 'Each of your five turns the dials a little.' : `There it is, in the dials. But ${taken} of 100 others light the lamp too. Hold Others.`;
+    if (lit === FIVE && taken <= FEW) return 'Let go in time: with nothing but others before its eyes, it forgets yours.';
+    if (lit < FIVE) return 'Too much of the others: it forgets yours. It becomes what it is shown. Hold Yours.';
+    return 'What others wrote should stay dark: digits and letters by hundreds of people.';
+  }
   if (play.on === 'dots') {
     const { target: t, parts, solved, shown, fewest, rival } = play.dots;
     const n = parts.length;

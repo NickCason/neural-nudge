@@ -3,7 +3,7 @@
  * places, only without glass and light. Everything one can do still works; just the way down into the plain is missing.
  */
 import { project, type Camera, type V3 } from './camera';
-import { type Board, LAMP, type Look, PLATE } from './scene';
+import { type Board, LAMP, type Look, OWN, PLATE } from './scene';
 
 const ADD = [255, 176, 78];
 const TAKE = [92, 160, 255];
@@ -29,6 +29,20 @@ export class FlatScene {
     const d = x.createImageData(140, 140);
     for (let i = 0; i < v.length; i++) d.data.set([255, 246, 228, v[i]], i * 4);
     x.putImageData(d, 0, 0);
+  }
+  /** The visitor's own sign, once light and once dark: on a lamp that is on it has to be dark. */
+  private own: [HTMLCanvasElement, HTMLCanvasElement] | null = null;
+  badge(sign: HTMLCanvasElement) {
+    const { data } = sign.getContext('2d')!.getImageData(0, 0, 128, 128);
+    this.own = [207, 26].map((tone) => {
+      const on = document.createElement('canvas');
+      on.width = on.height = 128;
+      const x = on.getContext('2d')!;
+      const d = x.createImageData(128, 128);
+      for (let i = 0; i < data.length; i += 4) d.data.set([tone, tone, tone, data[i]], i);
+      x.putImageData(d, 0, 0);
+      return on;
+    }) as [HTMLCanvasElement, HTMLCanvasElement];
   }
   warm() {
     return false;
@@ -211,7 +225,8 @@ export class FlatScene {
       circle(r * 1.2);
       c.stroke();
     }
-    if (l[5] >= 0 && r > 5) {
+    if (l[5] === OWN && this.own) c.drawImage(this.own[+(g > 0.35)], x - r * 0.62, y - r * 0.62, r * 1.24, r * 1.24);
+    else if (l[5] >= 0 && r > 5) {
       c.fillStyle = g > 0.35 ? '#1a1208' : '#cfc9bf';
       c.font = `600 ${r * 1.05}px "Recursive Variable", system-ui, sans-serif`;
       c.textAlign = 'center';

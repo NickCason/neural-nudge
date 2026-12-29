@@ -26,9 +26,69 @@ setTimeout(() => { console.log('took too long'); process.exit(2) }, 560000)
   const drag = async (p, q, steps = 14) => { await page.mouse.move(...p); await page.mouse.down(); await page.mouse.move(...q, { steps }); await page.mouse.up(); await page.waitForTimeout(150) }
   const print = (net) => S((net) => { let h = 7; for (const l of (net === 'ten' ? story.reader.ten : net === 'deep' ? story.reader.deep : story.writer.net).layers) for (const v of l.dials) h = Math.imul(h ^ Math.round(v * 1e7), 16777619) >>> 0; return h }, net)
   const ready = async (hash) => { await page.goto('about:blank'); await page.goto(url + '?diag=999' + hash); await until(() => window.ui && window.play && ui.live && ui.ready && ui.book && !ui.moving); await page.waitForTimeout(500) }
-  const chip = page.locator('.game')
+  const chip = page.locator('.game').first()
   const begin = async (name) => { await chip.click(); await until((n) => play.on === n && !play.warming, name); await until(() => !ui.flying); await page.waitForTimeout(500) }
   const stop = async () => { await chip.click(); await until(() => !play.on && !ui.flying); await page.waitForTimeout(500) }
+
+  // your own sign
+  /** A heart or a cross, never twice the same: strokes from -1 to 1 on the pad. */
+  let dice = 7
+  const r = () => ((dice = (dice * 16807) % 2147483647) / 2147483647 - 0.5) * 2
+  const SHAPES = { heart: [[[0, 0.72], [-0.62, 0.08], [-0.7, -0.36], [-0.38, -0.62], [0, -0.24], [0.38, -0.62], [0.7, -0.36], [0.62, 0.08], [0, 0.72]]], cross: [[[-0.55, -0.55], [0.55, 0.55]], [[0.55, -0.55], [-0.55, 0.55]]] }
+  const draw = async (shape, rest = 1700) => {
+    const [x, z, h] = await S(() => story.padAt)
+    const [a, w] = [r() * 0.09, 0.8 * (1 + r() * 0.08)]
+    for (const s of SHAPES[shape]) {
+      const q = []
+      for (const [u, v] of s) { const [m, n] = [(u + r() * 0.04) * w, (v + r() * 0.04) * 0.8]; q.push(await at(x + h * (m * Math.cos(a) - n * Math.sin(a)), 0, z + h * (m * Math.sin(a) + n * Math.cos(a)))) }
+      await page.mouse.move(...q[0]); await page.mouse.down()
+      for (const p of q.slice(1)) await page.mouse.move(...p, { steps: 6 })
+      await page.mouse.up()
+    }
+    await page.waitForTimeout(rest)
+  }
+  const lever = async (name, ms) => { const g = await page.getByRole('button', { name: new RegExp(`^${name}: `) }).boundingBox(); await page.mouse.move(g.x + g.width / 2, g.y + g.height / 2); await page.mouse.down(); await page.waitForTimeout(ms); await page.mouse.up(); await until(() => !play.sign.hold); await page.waitForTimeout(700) }
+  const sign = () => S(() => ({ yours: play.sign.marks.filter((m) => m.light > 0.5).length, others: play.sign.taken, says: play.sign.verdict, light: +play.sign.light.toFixed(2) }))
+  await ready('#785')
+  const plain = await S(() => { let h = 7; for (const v of story.reader.plate.layers[0].dials) h = Math.imul(h ^ Math.round(v * 1e7), 16777619) >>> 0; return h })
+  check('the single plate has an invitation too', /Play: your own sign/.test(await chip.innerText()))
+  await begin('sign')
+  await draw('heart')
+  check('a drawing is the first of five', /^1 of 5 drawings/.test(await head()), await head())
+  await draw('cross')
+  await page.locator('.mark').nth(1).click()
+  await page.waitForTimeout(200)
+  check('a drawing that went wrong can be taken away', (await S(() => play.sign.marks.length)) === 1)
+  for (let n = 0; n < 4; n++) await draw('heart')
+  check('five drawings, then it is taught', (await S(() => play.sign.phase)) === 'teach' && /^785 dials/.test(await head()), await line())
+  await lever('Yours', 2500)
+  const seen1 = await sign()
+  check('a few nudges, and it knows all five', seen1.yours === 5, JSON.stringify(seen1))
+  await draw('cross')
+  const cross1 = await sign()
+  check('but it sees them everywhere: others light it too', seen1.others >= 5 && cross1.light > 0.3, `${seen1.others} of 100 others; a cross: ${cross1.light}`)
+  await lever('Others', 4500)
+  const seen2 = await sign()
+  check('with nothing but others it forgets', seen2.yours < 5 && seen2.others <= seen1.others, JSON.stringify(seen2))
+  for (let n = 0; n < 4; n++) { await lever('Yours', 1700); if (n < 3) await lever('Others', 1700) }
+  const seen3 = await sign()
+  check('in turns it learns both', seen3.yours === 5 && seen3.others <= 3 && (await S(() => play.best.sign)) === 1, JSON.stringify(seen3))
+  await draw('heart')
+  const mine = await sign()
+  await draw('cross')
+  const cross2 = await sign()
+  check('a sixth heart is known, a cross is not', mine.says === 'yes' && cross2.says === 'no', `${mine.light} and ${cross2.light}`)
+  await page.getByRole('button', { name: 'Hand it on' }).click()
+  await page.waitForTimeout(400)
+  check('whoever gets it sees neither the drawings nor the sign on the lamp', (await page.locator('.mark img').count()) === 0 && (await S(() => story.reader.board.lamps[(128 + 3) * 8 + 5])) === -1)
+  await draw('cross')
+  await draw('heart')
+  check('they get in when they have read the dials', await S(() => play.sign.tries === 2 && play.sign.inAt === 2), await line())
+  await page.getByRole('button', { name: 'Take it back' }).click()
+  await page.waitForTimeout(200)
+  check('and it can be taken back', (await page.locator('.mark img').count()) === 5)
+  await stop()
+  check('the plate of the walk is the one it was', (await S(() => { let h = 7; for (const v of story.reader.plate.layers[0].dials) h = Math.imul(h ^ Math.round(v * 1e7), 16777619) >>> 0; return h })) === plain && (await S(() => story.reader.board.lamps[(128 + 3) * 8 + 5])) === 3 && /^785 dials/.test(await head()), await head())
 
   // two dots
   await ready('#7850')
@@ -137,7 +197,7 @@ setTimeout(() => { console.log('took too long'); process.exit(2) }, 560000)
   // what stays, and leaving in the middle
   await ready('#two-dots')
   await until(() => play.on === 'dots' && !play.warming)
-  check('a game has an address of its own, and what was won is still there', (await S(() => play.best.dots[4] > 0 && play.best.pull > 0 && play.best.letters[0] === 19)) && (await page.locator('nav .won').count()) >= 2, `${await page.locator('nav .won').count()} lights`)
+  check('a game has an address of its own, and what was won is still there', (await S(() => play.best.dots[4] > 0 && play.best.pull > 0 && play.best.letters[0] === 19)) && (await page.locator('nav .won').count()) === 4, `${await page.locator('nav .won').count()} lights`)
   await tap(await pad(10, 10))
   await page.locator('nav button').first().click()
   await until(() => ui.at === 0 && !ui.moving && !ui.flying)

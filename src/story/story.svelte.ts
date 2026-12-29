@@ -92,6 +92,8 @@ export interface Game {
   readonly may: boolean;
   /** How quickly the light follows the hand. */
   readonly quick?: number;
+  /** A dial of 1 / gain is shown fully turned; where the dials turn by less than usual, a game asks for more. */
+  readonly gain?: number;
   /** Nudge has been pressed. */
   press?(): void;
   /** Nobody is looking at the page any more. */
@@ -194,6 +196,7 @@ class Story {
   /** Each try gets a canvas of its own, and asks for another kind of card: one that has lost its card never gets it back. */
   attach(canvas: HTMLCanvasElement, tries: number, flat: boolean, part: Layout) {
     this.scene = flat ? new FlatScene(canvas) : new Scene(canvas, tries);
+    if (this.badge) this.scene.badge(this.badge);
     ui.flat = flat;
     this.canvas = canvas;
     this.part = part;
@@ -217,6 +220,13 @@ class Story {
     this.factsAt = -1e9;
     ui.live = true;
     ui.failed = false;
+    this.wake();
+  }
+  private badge: HTMLCanvasElement | null = null;
+  /** A sign of the visitor's own, 128 x 128, white on black: a lamp bears it that asks for number OWN. */
+  wear(sign: HTMLCanvasElement) {
+    this.badge = sign;
+    this.scene?.badge(sign);
     this.wake();
   }
   detach() {
@@ -541,7 +551,7 @@ class Story {
     return true;
   }
   /** How much brighter each lamp should be, for the wish that runs back down. */
-  private gaps() {
+  gaps() {
     const { reader, writer } = this;
     const c = ui.at;
     const back = (gap: Float32Array, first: number, last: { dials: Float32Array; lights: number; lamps: number }) => {
@@ -770,7 +780,8 @@ class Story {
     this.dirty = true;
     this.wake();
   }
-  private dab(x0: number, z0: number, x1: number, z1: number) {
+  /** The pen on the pad, from one place to the next; what is written lies under the plates at once, in the middle and as large as the others. */
+  dab(x0: number, z0: number, x1: number, z1: number, wide = 7.6) {
     const [px, pz, half] = this.pad;
     const { pen } = this;
     const to = (x: number, z: number) => [((x - px) / half + 1) * (INK / 2), ((z - pz) / half + 1) * (INK / 2)];
@@ -778,9 +789,9 @@ class Story {
     const n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 2));
     for (let k = 1; k <= n; k++) {
       const [x, y] = [a[0] + ((b[0] - a[0]) * k) / n, a[1] + ((b[1] - a[1]) * k) / n];
-      for (let j = Math.max(0, Math.floor(y - 9)); j <= Math.min(INK - 1, y + 9); j++)
-        for (let i = Math.max(0, Math.floor(x - 9)); i <= Math.min(INK - 1, x + 9); i++) {
-          const v = clamp((7.6 - Math.hypot(i - x, j - y)) / 2.6, 0, 1);
+      for (let j = Math.max(0, Math.floor(y - wide - 1)); j <= Math.min(INK - 1, y + wide + 1); j++)
+        for (let i = Math.max(0, Math.floor(x - wide - 1)); i <= Math.min(INK - 1, x + wide + 1); i++) {
+          const v = clamp((wide - Math.hypot(i - x, j - y)) / 2.6, 0, 1);
           if (v > pen[j * INK + i]) pen[j * INK + i] = v;
         }
     }
@@ -1066,6 +1077,7 @@ class Story {
   private draw() {
     const { scene, reader, writer, size, poses, s } = this;
     const own = stand(reader.board, poses, s, ui.dials);
+    if (this.game?.gain) reader.board.gain = this.game.gain;
     const pad = (this.pad = this.game?.pad ?? own);
     const { back } = this;
     const aim = this.aim ?? (back ? between(back.from, aimAt(poses, s), ease(back.t)) : aimAt(poses, s));

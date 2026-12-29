@@ -5,6 +5,9 @@ import { dice, Net } from '../net/net';
 import { Dots, ENOUGH, INK, R, says, shortest, type Spot } from './dots';
 import { Duel, ROUNDS } from './letters';
 import { Pulled, WITH } from './pull';
+import { FEW, FIVE, other, Sign, tried, YES } from './sign';
+import { fit, Pictures } from '../net/pictures';
+import { LEARN, LETTERS, TEST } from '../data/sheet';
 
 const near = (a: number, b: number, by = 1e-4) => expect(Math.abs(a - b)).toBeLessThan(by);
 const lookAt = (net: Net, light: Float32Array) => {
@@ -149,5 +152,79 @@ describe('next letter', () => {
     for (let n = 0; n < 6000; n++) lesson('writer', net, n, { pictures: null, book });
     expect(first).toBeLessThan(15);
     expect(right()).toBeGreaterThan(24);
+  });
+});
+
+describe('your own sign', () => {
+  /** A drawing from strokes, by a hand that is never twice the same. */
+  const drawing = (strokes: Spot[][], r: () => number, loose = 1) => {
+    const pen = new Float32Array(INK * INK);
+    const g = () => (r() + r() + r() - 1.5) * loose;
+    const [turn, wide, high] = [g() * 0.12, 1 + g() * 0.12, 1 + g() * 0.12];
+    for (const s of strokes) {
+      const q = s.map(([x, y]) => [(x + g() * 0.05) * wide, (y + g() * 0.05) * high]).map(([x, y]) => [70 + 50 * (x * Math.cos(turn) - y * Math.sin(turn)), 70 + 50 * (x * Math.sin(turn) + y * Math.cos(turn))]);
+      for (let k = 0; k + 1 < q.length; k++)
+        for (let t = 0; t <= 40; t++) {
+          const [x, y] = [0, 1].map((i) => q[k][i] + ((q[k + 1][i] - q[k][i]) * t) / 40);
+          for (let j = Math.max(0, Math.floor(y - 8)); j < Math.min(INK, y + 8); j++) for (let i = Math.max(0, Math.floor(x - 8)); i < Math.min(INK, x + 8); i++) pen[j * INK + i] = Math.max(pen[j * INK + i], Math.min(1, Math.max(0, (7.6 - Math.hypot(i - x, j - y)) / 2.6)));
+        }
+    }
+    return fit(pen, INK, INK);
+  };
+  const HEART: Spot[][] = [[[0, 0.75], [-0.6, 0.1], [-0.7, -0.4], [-0.35, -0.65], [0, -0.25], [0.35, -0.65], [0.7, -0.4], [0.6, 0.1], [0, 0.75]]];
+  const STAR: Spot[][] = [[[-0.45, 0.75], [0, -0.8], [0.45, 0.75], [-0.75, -0.2], [0.75, -0.2], [-0.45, 0.75]]];
+  /** Instead of the handwriting: strokes at random. */
+  const crowd = (() => {
+    const r = dice(5);
+    const some = Array.from({ length: 400 }, () => drawing([Array.from({ length: 3 + Math.floor(r() * 4) }, () => [r() * 1.6 - 0.8, r() * 1.6 - 0.8] as Spot)], r));
+    const [from, which, bright] = [[0], [] as number[], [] as number[]];
+    for (const p of some) {
+      p.forEach((v, i) => v > 0.04 && (which.push(i), bright.push(v)));
+      from.push(which.length);
+    }
+    const all = new Pictures(Uint32Array.from(from), Uint16Array.from(which), Float32Array.from(bright));
+    return { lights: (i: number) => all.lights(i % 400) } as Pictures;
+  })();
+  const five = (shape: Spot[][], seed: number) => {
+    const s = new Sign();
+    const r = dice(seed);
+    for (let k = 0; k < 7; k++) s.add(drawing(shape, r));
+    return { s, r };
+  };
+
+  it('is tried on 100 pictures that it is never nudged with', () => {
+    const nudged = new Set(Array.from({ length: 60000 }, (_, n) => other(n)));
+    const asked = Array.from({ length: 100 }, (_, k) => tried(k));
+    expect(new Set(asked).size).toBeGreaterThan(95);
+    expect(asked.some((i) => nudged.has(i))).toBe(false);
+    expect(Math.max(...nudged, ...asked)).toBeLessThan(LEARN + TEST + LETTERS);
+  });
+  it('takes five drawings, no more', () => expect(five(HEART, 1).s.drawings.length).toBe(FIVE));
+  it('knows them after a few nudges, and then sees them in much that is something else', () => {
+    for (const [shape, seed] of [[HEART, 2], [STAR, 3]] as const) {
+      const { s, r } = five(shape, seed);
+      expect(s.known()).toEqual([0, 0, 0, 0, 0]);
+      for (let n = 0; n < 6; n++) s.yours();
+      expect(s.known().every((v) => v > YES)).toBe(true);
+      expect(s.light(s.drawings[0])).toBeGreaterThan(YES);
+      const sixth = new Sign();
+      sixth.add(drawing(shape, r));
+      expect(s.light(sixth.drawings[0])).toBeGreaterThan(YES);
+      expect(s.taken(crowd)).toBeGreaterThan(12);
+    }
+  });
+  it('forgets them when it sees nothing but others, and learns both in turns', () => {
+    for (const [shape, seed] of [[HEART, 4], [STAR, 5]] as const) {
+      const { s } = five(shape, seed);
+      for (let n = 0; n < 6; n++) s.yours();
+      for (let n = 0; n < 80; n++) s.others(crowd);
+      expect(s.known().filter((v) => v > YES).length).toBeLessThan(2);
+      for (let t = 0; t < 8; t++) {
+        for (let n = 0; n < 15; n++) s.others(crowd);
+        for (let n = 0; n < 5; n++) s.yours();
+      }
+      expect(s.known().every((v) => v > 0.8)).toBe(true);
+      expect(s.taken(crowd)).toBeLessThanOrEqual(FEW + 7); // random strokes are harder to tell from a sign than handwriting
+    }
   });
 });

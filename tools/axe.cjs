@@ -26,16 +26,21 @@ const DIALS = [1, 3, 785, 7850, 101770, 226725, 175000000000];
       await p.waitForTimeout(500);
       await look(p, `${kind} ${d}`);
     }
-    for (const [name, d] of [['dots', 7850], ['pull', 101770], ['letters', 226725]]) {
+    for (const [name, d] of [['sign', 785], ['dots', 7850], ['pull', 101770], ['letters', 226725]]) {
       await p.evaluate((x) => { location.hash = '#' + x; }, d);
       await p.waitForTimeout(200);
       await p.waitForFunction((d) => ui.dials === d && !ui.moving, d, { timeout: 40000 });
       await p.waitForTimeout(300);
-      await p.locator('.game').click();
+      await p.locator('.game').first().click();
       await p.waitForFunction(() => play.on && !play.warming && !ui.flying && (play.on !== 'letters' || play.letters.phase === 'ask'), null, { timeout: 40000 });
+      if (name === 'sign') {
+        await look(p, `${kind}, a sign to be drawn`);
+        await p.evaluate(async () => { games.sign.borrow(23); for (const w of ['yours', 'others', 'yours', 'others', 'yours']) { games.sign.hold(w); await new Promise((r) => setTimeout(r, 1500)); games.sign.release(); await new Promise((r) => setTimeout(r, 700)); } });
+      }
       if (name === 'dots') { await p.evaluate(() => games.dots.show()); await p.waitForFunction(() => play.dots.solved, null, { timeout: 9000 }); }
       if (name === 'pull') await p.evaluate(() => games.pull.blind(20));
       await look(p, `${kind}, playing ${name}`);
+      if (name === 'sign') { await p.evaluate(() => games.sign.hand(true)); await look(p, `${kind}, the sign handed on`); }
       if (name === 'letters') { await p.evaluate(() => games.letters.guess(0)); await look(p, `${kind}, a letter guessed`); }
       if (name === 'pull') { await p.evaluate(() => { while (!play.pull.over) games.pull.blind(1); }); await look(p, `${kind}, one lamp too many`); }
     }

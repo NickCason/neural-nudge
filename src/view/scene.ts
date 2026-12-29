@@ -12,6 +12,8 @@ import * as S from './shaders';
 export const PLATE = 12;
 /** Numbers of a lamp: middle x, y, z, radius; how bright, which sign it bears (-1 for none), how much of its ring is there, how bright it should be. */
 export const LAMP = 8;
+/** Ten digits, 26 letters and the space have a sign on the lamps; after them comes one that the visitor has drawn. */
+export const OWN = 37;
 
 /** One network on the table. Whoever owns it writes into the lists and says when the sheets have changed. */
 export class Board {
@@ -160,6 +162,14 @@ export class Scene {
     gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(x.getImageData(0, 0, W, H).data.buffer));
     gl.generateMipmap(gl.TEXTURE_2D);
     return t;
+  }
+  /** A sign of the visitor's own, 128 x 128, white on black. */
+  badge(sign: HTMLCanvasElement) {
+    const { gl } = this;
+    const { data } = sign.getContext('2d')!.getImageData(0, 0, 128, 128);
+    gl.bindTexture(gl.TEXTURE_2D, this.signTex.t);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, (OWN % 10) * 128, Math.floor(OWN / 10) * 128, 128, 128, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(data.buffer));
+    gl.generateMipmap(gl.TEXTURE_2D);
   }
   /** What is written on the pad, 140 x 140, 0 to 255. */
   ink(v: Uint8Array) {

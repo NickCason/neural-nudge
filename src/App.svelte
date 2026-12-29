@@ -6,7 +6,9 @@
   import { AT, DIALS } from './story/table';
   import { Ears } from './story/sound';
   import { CARDS, story, ui } from './story/story.svelte';
+  import type { Whose } from './games/own-sign';
   import { gameAt, games, type Name, play, STOP, won } from './games/play.svelte';
+  import { FIVE, YES } from './games/sign';
   import { ROUNDS } from './games/letters';
   import { aDigit, GAMES, NAMES, round, rules, words } from './words';
 
@@ -71,7 +73,7 @@
 
   const wanted = () => (asked() ? STOP[asked()!] : DIALS.indexOf(+location.hash.slice(1).replace(/\D/g, '')));
   /** A game has an address of its own as well. */
-  const LINKS: Record<string, Name> = { '#two-dots': 'dots', '#pull-the-lamps': 'pull', '#next-letter': 'letters' };
+  const LINKS: Record<string, Name> = { '#your-own-sign': 'sign', '#two-dots': 'dots', '#pull-the-lamps': 'pull', '#next-letter': 'letters' };
   const asked = (): Name | undefined => LINKS[location.hash];
   let invited = $state<Name | undefined>(asked());
   $effect(() => {
@@ -153,6 +155,25 @@
   }
   const ROWS = ['qwertyuiop', 'asdfghjkl', 'zxcvbnm '];
   const code = (l: string) => (l === ' ' ? 26 : l.charCodeAt(0) - 97);
+  /** One of the two levers of the sign game, held by a finger or by a key. */
+  const lever = (whose: Whose) => (e: HTMLElement) => {
+    const down = (p: PointerEvent) => {
+      e.setPointerCapture?.(p.pointerId);
+      games.sign?.hold(whose);
+    };
+    const up = () => games.sign?.release(whose);
+    const key = (k: KeyboardEvent) => {
+      if (k.key !== ' ' && k.key !== 'Enter') return;
+      k.preventDefault();
+      if (k.type === 'keyup') up();
+      else if (!k.repeat) games.sign?.hold(whose);
+    };
+    const off = [guard(e), ...(['pointerup', 'pointercancel', 'lostpointercapture', 'blur'] as const).map((n) => (e.addEventListener(n, up), () => e.removeEventListener(n, up)))];
+    e.addEventListener('pointerdown', down);
+    e.addEventListener('keydown', key);
+    e.addEventListener('keyup', key);
+    return () => off.forEach((f) => f());
+  };
   /** The visitor's own keyboard guesses too, unless it is just working on a button. */
   function type(e: KeyboardEvent) {
     if (!play.on || about || e.ctrlKey || e.metaKey || e.altKey) return;
@@ -195,7 +216,11 @@
   {/if}
   <div class="col">
   <div class="say">
-    {#if play.on === 'dots'}
+    {#if play.on === 'sign' && play.sign.phase === 'draw'}
+      <h1><b>{play.sign.marks.length}</b> of {FIVE} drawings</h1>
+    {:else if play.on === 'sign'}
+      <h1><b>785</b> dials</h1>
+    {:else if play.on === 'dots'}
       <h1><b>{play.dots.parts.length}</b> {play.dots.parts.length === 1 ? 'dot' : 'dots'} for {aDigit(play.dots.target)}</h1>
     {:else if play.on === 'pull'}
       <h1><b>{num(play.pull.dials)}</b> dials</h1>
@@ -209,7 +234,9 @@
     {:else}
       <p class="line" aria-live="polite">{play.on ? rules() : words()}</p>
     {/if}
-    {#if play.on === 'dots'}
+    {#if play.on === 'sign'}
+      <p class="score" aria-live="polite">{#if play.sign.phase !== 'draw' && !play.sign.hold && play.sign.verdict}<b>It says {play.sign.verdict}</b>{' '}<span>with {Math.round(play.sign.light * 100)} % light</span>{:else if play.sign.phase === 'guest' && play.sign.tries}<b>{play.sign.tries} {play.sign.tries === 1 ? 'try' : 'tries'}</b>{/if}</p>
+    {:else if play.on === 'dots'}
       {@const said = play.best.dots.filter((n) => n > 0)}
       <p class="score" aria-live="polite">{#if play.dots.solved && said.length}<b>{said.length} of 10 digits</b>{' '}<span>{said.reduce((a, b) => a + b, 0)} dots in all</span>{:else if play.dots.parts.length || play.warming}<b>{score}</b>{' '}<span>{told}</span>{/if}</p>
     {:else if play.on === 'pull'}
@@ -218,14 +245,39 @@
       <p class="score">{#if play.letters.phase === 'over'}<b>{ROUNDS} letters</b>{' '}<span>it has read {num(play.letters.read)}</span>{:else}<b>letter {Math.min(ROUNDS, play.letters.round + (play.letters.phase === 'show' ? 0 : 1))} of {ROUNDS}</b>{/if}</p>
     {:else if ui.at > AT.one && ui.at < AT.plain}<p class="score" aria-live={says ? 'polite' : 'off'}><b>{score}</b>{#if score && told}{' '}{/if}<span>{told}</span></p>{/if}
     {#if here && !ui.moving && (ui.taught || !ui.ready)}
+      <div class="chips">
       <button class="game" class:on={play.on} onclick={toggle} disabled={!ui.ready || !ui.book}>
         {#if play.on}<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round" /></svg>Stop playing
-        {:else}<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">{#if here === 'dots'}<circle cx="7.6" cy="15" r="4.1" fill="currentColor" /><circle cx="17" cy="8.4" r="4.1" fill="currentColor" />{:else if here === 'pull'}<circle cx="12" cy="8" r="5" fill="currentColor" /><path d="M12 13.6V17M6 21h12" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-dasharray="2.2 3" />{:else}<path d="M4 20h9M17 20h3" stroke="currentColor" stroke-width="2" stroke-linecap="round" /><path d="M5.5 15.5L9 5l3.5 10.5M6.7 12h4.6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />{/if}</svg>Play: {GAMES[here]}{#if won[here]}<svg class="tick" viewBox="0 0 24 24" width="18" height="18" role="img" aria-label="won"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" /></svg>{/if}{/if}
+        {:else}<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">{#if here === 'sign'}<path d="M12 20C5.5 15.4 3.6 12 3.6 8.9A4.3 4.3 0 0 1 12 7.7a4.3 4.3 0 0 1 8.4 1.2C20.4 12 18.5 15.4 12 20z" fill="currentColor" />{:else if here === 'dots'}<circle cx="7.6" cy="15" r="4.1" fill="currentColor" /><circle cx="17" cy="8.4" r="4.1" fill="currentColor" />{:else if here === 'pull'}<circle cx="12" cy="8" r="5" fill="currentColor" /><path d="M12 13.6V17M6 21h12" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-dasharray="2.2 3" />{:else}<path d="M4 20h9M17 20h3" stroke="currentColor" stroke-width="2" stroke-linecap="round" /><path d="M5.5 15.5L9 5l3.5 10.5M6.7 12h4.6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />{/if}</svg>Play: {GAMES[here]}{#if won[here]}<svg class="tick" viewBox="0 0 24 24" width="18" height="18" role="img" aria-label="won"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" /></svg>{/if}{/if}
       </button>
+      {#if play.on === 'sign' && play.sign.phase !== 'draw' && (play.sign.phase === 'guest' || (play.sign.knows && play.sign.turns > 1))}
+        <button class="game" onclick={() => games.sign?.hand(play.sign.phase !== 'guest')}>{play.sign.phase === 'guest' ? 'Take it back' : 'Hand it on'}</button>
+      {/if}
+      </div>
     {/if}
   </div>
 
-  {#if play.on === 'dots'}
+  {#if play.on === 'sign'}
+  {@const s = play.sign}
+  <div class="do">
+    <div class="meters">
+      <div class="marks" role="group" aria-label="Your five drawings">
+        {#each Array(FIVE) as _, i}
+          {@const m = s.marks[i]}
+          {#if s.phase === 'guest'}<span class="mark none">?</span>
+          {:else if m}<button class="mark" class:lit={m.light > YES} style:--g={s.phase === 'draw' ? 0.75 : m.light} onclick={() => games.sign?.tap(i)} aria-label={s.phase === 'draw' ? `Drawing ${i + 1}: take it away` : `Drawing ${i + 1}: the lamp is at ${Math.round(m.light * 100)} %`}><img src={m.src} alt="" draggable="false" /></button>
+          {:else}<span class="mark none" style:--w={i === s.marks.length ? s.wait : 0}></span>{/if}
+        {/each}
+      </div>
+      <p class="taken" class:off={s.phase !== 'teach' || !s.last}><b>{s.taken}</b><span>of 100 others<br />light it too</span></p>
+    </div>
+    <div class="keys">
+      <button class="nudge" {@attach lever('yours')} class:held={s.hold === 'yours'} oncontextmenu={(e) => e.preventDefault()} disabled={s.phase !== 'teach'} aria-label="Yours: hold to nudge it with your five drawings">Yours</button>
+      <button class="nudge cold" {@attach lever('others')} class:held={s.hold === 'others'} oncontextmenu={(e) => e.preventDefault()} disabled={s.phase !== 'teach' || !s.last} aria-label="Others: hold to nudge it with what others have written">Others</button>
+      <button class="again" onclick={() => games.sign?.again()} disabled={!s.marks.length || s.phase === 'guest'} aria-label="Another sign"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M5.2 8.2A8 8 0 1 1 4 12.6M5 3.6v5h5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /></svg><span>another sign</span></button>
+    </div>
+  </div>
+  {:else if play.on === 'dots'}
   <div class="do">
     <p class="sum">
       {#if play.dots.parts.length && !play.warming}
@@ -321,7 +373,11 @@
     </div>
   {/if}
 
-  {#if play.on === 'dots' && !play.warming}
+  {#if play.on === 'sign' && play.sign.phase === 'draw'}
+    <div class="offhand" role="group" aria-label="Without drawing: take a letter as your sign, as five other people have written it">
+      {#each 'ABCDEFGHIJKLMNOPQRSTUVWXYZ' as l, i}<button onclick={() => games.sign?.borrow(i)}>{l}</button>{/each}
+    </div>
+  {:else if play.on === 'dots' && !play.warming}
     <div class="offhand" role="group" aria-label="Play with the keyboard">
       <button onclick={() => games.dots?.put()}>put down a dot, then move it with the arrow keys</button><button onclick={() => games.dots?.undo()}>take it away</button>
       {#each Array(10) as _, d}<button onclick={() => games.dots?.ask(d)} aria-label={`Make it say ${d}`}>{d}</button>{/each}
