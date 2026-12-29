@@ -78,7 +78,9 @@ setTimeout(() => { console.log('took too long'); process.exit(2) }, 560000)
   const some = await S(() => ({ left: play.pull.left, right: play.pull.right }))
   check('37 lamps are gone, and it still reads', some.left === 91 && some.right >= 84, JSON.stringify(some))
   // on until it gets thin, one by one
-  await S(() => { while (play.pull.right > 85 && play.pull.left > 24 && !play.pull.over) games.pull.blind(1) })
+  // (now and then a single blind pull is one too many: then once more from the start)
+  const again = await S(() => { let n = 0; for (; n < 9; n++) { while (play.pull.right > 85 && play.pull.left > 24 && !play.pull.over) games.pull.blind(1); if (!play.pull.over) break; games.pull.again() } return n })
+  if (again) { console.log(`     one pull too many ${again} times`); await page.waitForTimeout(1700) }
   const thin = await S(() => ({ left: play.pull.left, right: play.pull.right }))
   const box = async () => { const g = await page.locator('.nudge').boundingBox(); return `${Math.round(g.x)},${Math.round(g.y)}` }
   const place = await box()
