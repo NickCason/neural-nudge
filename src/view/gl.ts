@@ -112,7 +112,13 @@ export function forget(gl: WebGL2RenderingContext, list: Program[]) {
 }
 
 /** Resolves when the host can spare a moment. */
-export type Turn = () => Promise<unknown>;
+export type Turn = (() => Promise<unknown>) & {
+  /**
+   * A host with a queue of its own takes all programs at once: it calls each when nobody moves, lets the card work, and asks
+   * for the outcome later (`settle`, once it is `built`, or after a while where a browser cannot tell). It resolves when all are done.
+   */
+  build?: (todo: (() => Program)[]) => Promise<unknown>;
+};
 export const pause = (ms = 0) => new Promise<void>((r) => setTimeout(r, ms));
 
 /** Remembers how a host has left its context, and gives back a function that puts it all back: he goes on drawing between two steps of ours. */
@@ -165,6 +171,7 @@ export function keep(gl: WebGL2RenderingContext): () => void {
  * it is awaited before each of them, and then the program is compiled, linked and used for the first time in one go.
  */
 export async function buildGently(gl: WebGL2RenderingContext, todo: (() => Program)[], turn?: Turn): Promise<void> {
+  if (turn?.build) return void (await turn.build(todo));
   if (turn) {
     for (const f of todo) {
       await turn();
