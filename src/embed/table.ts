@@ -72,15 +72,22 @@ export class NeuralTable {
       this.seen_ = this.school.n;
       this.dirty = true;
     };
-    this.lay(3);
-    this.judge();
-    this.settle();
   }
-  /** The first picture is already the one that stays, always the same: a host can lay a still of it there until the part is built, and nothing jumps. */
-  private settle() {
+  /**
+   * What has to be worked out before the first picture, a few milliseconds at a time: whoever waits for it has pictures of his
+   * own to draw. The first picture is already the one that stays, always the same: a host can lay a still of it there until the
+   * part is built, and nothing jumps.
+   */
+  private *begin(): Generator<void> {
     const { reader } = this;
+    this.lay(3);
+    yield;
+    yield* this.judging();
     reader.light.set(reader.want);
-    for (let k = 0; k < 40; k++) this.stand();
+    for (let k = 0; k < 40; k++) {
+      this.stand();
+      if (k % 5 === 4) yield;
+    }
     reader.write(AT.deep, DIALS[AT.deep], 1, true);
     this.dirty = false;
   }
@@ -100,7 +107,9 @@ export class NeuralTable {
     const scene = new Scene(gl, 0, o.turn);
     await scene.built; // whoever used a program before it is built would hold up the whole room
     await o.turn?.();
-    return new NeuralTable(scene, school, pictures, o.dial ?? 0.0016);
+    const table = new NeuralTable(scene, school, pictures, o.dial ?? 0.0016);
+    for (const _ of table.begin()) await o.turn?.();
+    return table;
   }
   /** Gives everything back to the card and sends the teacher home. After that it cannot be drawn any more. */
   dispose() {
@@ -218,12 +227,16 @@ export class NeuralTable {
     this.mine = false;
   }
   private judge() {
+    for (const _ of this.judging());
+  }
+  private *judging(): Generator<void> {
     let n = 0;
     for (let k = 0; k < 100; k++) {
       const i = LEARN + ((k * 7) % (TEST / 10)) * 10 + (k % 10);
       const { which, bright } = this.pictures.lights(i);
       this.reader.deep.look(which, bright);
       if (this.reader.deep.says === i % 10) n++;
+      if (k % 10 === 9) yield;
     }
     this.right_ = n;
   }
