@@ -52,9 +52,9 @@ export class OwnSign implements Game {
   private own = { net: story.reader.plate, painted: ui.painted };
   private was = mark(AT.plate);
   private sign = new Sign();
-  /** Something is on the pad that has not been looked at yet, and how long the pen has been away. */
+  /** Something is on the pad that has not been looked at yet, and since when the pen has been away: by the clock, for a slow device draws few pictures in a second. */
   private fresh = false;
-  private rest = 0;
+  private lifted = 0;
   private down_ = false;
   private last: [number, number] = [0, 0];
   private beat: { t: number; len: number; told: boolean } | null = null;
@@ -242,7 +242,6 @@ export class OwnSign implements Game {
     if (!this.on(x, z, 1.12) || play.sign.hold || this.beat) return false;
     if (!this.fresh) this.wipe();
     this.fresh = this.down_ = true;
-    this.rest = 0;
     this.last = [x, z];
     story.dab(x, z, x, z, PEN);
     return true;
@@ -254,7 +253,7 @@ export class OwnSign implements Game {
   }
   up() {
     this.down_ = false;
-    this.rest = 0;
+    this.lifted = performance.now();
     story.heard('pen');
   }
   shape(x: number, z: number) {
@@ -267,9 +266,8 @@ export class OwnSign implements Game {
     const busy = this.teach(dt, now);
     s.light = story.reader.glow[SIGNED + FIRST];
     if (this.fresh && !this.down_) {
-      this.rest += Math.min(dt, 0.1);
-      s.wait = Math.min(1, this.rest / REST);
-      if (this.rest >= REST) this.done();
+      s.wait = Math.max(0, Math.min(1, (performance.now() - this.lifted) / 1000 / REST));
+      if (s.wait >= 1) this.done();
     } else s.wait = 0;
     this.spark = Math.max(0, this.spark - dt * 1.2);
     return busy || this.fresh || this.spark > 0;
