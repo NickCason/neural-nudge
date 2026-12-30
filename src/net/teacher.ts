@@ -2,7 +2,7 @@
 import { ACROSS, LEARN, LETTERS, TEST } from '../data/sheet';
 import { Book, lesson, type Kind } from './lesson';
 import { Net } from './net';
-import { Pictures } from './pictures';
+import { Pictures, through } from './pictures';
 
 export type Order =
   | { do: 'fetch'; url: string }
@@ -68,10 +68,9 @@ async function unpack(url: string) {
   let answer: Unpacked = { pictures: null };
   try {
     const b = await createImageBitmap(await (await fetch(url)).blob());
-    const c = new OffscreenCanvas(b.width, b.height);
-    const x = c.getContext('2d', { willReadFrequently: true })!;
-    x.drawImage(b, 0, 0);
-    pictures = Pictures.cut(x.getImageData(0, 0, b.width, b.height).data, b.width, LEARN + TEST + LETTERS, ACROSS);
+    const x = new OffscreenCanvas(b.width, 28).getContext('2d', { willReadFrequently: true })!;
+    pictures = Pictures.cut(through(b, x), b.width, LEARN + TEST + LETTERS, ACROSS);
+    b.close();
     // some browsers hand over an empty picture without a word
     if (pictures.which.length > 200_000) answer = { pictures: { from: pictures.from.slice(), which: pictures.which.slice(), bright: pictures.bright.slice() } };
   } catch {

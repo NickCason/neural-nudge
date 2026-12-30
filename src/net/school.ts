@@ -2,7 +2,7 @@
 import { ACROSS, LEARN, LETTERS, TEST } from '../data/sheet';
 import type { Kind } from './lesson';
 import type { Net } from './net';
-import { Pictures } from './pictures';
+import { Pictures, through } from './pictures';
 import type { News, Order, Unpacked } from './teacher';
 
 export class School {
@@ -48,11 +48,10 @@ export class School {
     img.src = url;
     await img.decode();
     const c = document.createElement('canvas');
-    [c.width, c.height] = [img.width, img.height];
+    [c.width, c.height] = [img.width, 28];
     const x = c.getContext('2d', { willReadFrequently: true })!;
-    x.drawImage(img, 0, 0);
-    const p = Pictures.cut(x.getImageData(0, 0, c.width, c.height).data, c.width, LEARN + TEST + LETTERS, ACROSS);
-    c.width = c.height = 0; // 32 MB that a phone wants back
+    const p = Pictures.cut(through(img, x), c.width, LEARN + TEST + LETTERS, ACROSS);
+    img.src = ''; // unpacked it is 32 MB, and a phone wants them back
     this.send({ do: 'pictures', from: p.from, which: p.which, bright: p.bright });
     return p;
   }

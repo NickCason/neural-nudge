@@ -1,3 +1,17 @@
+/** `high` lines of a sheet from line `y` on, four bytes a point, as a canvas gives them. */
+export type Lines = (y: number, high: number) => ArrayLike<number>;
+
+/** Reads a sheet through a canvas that is only one row of pictures high. */
+export function through(
+  sheet: ImageBitmap | HTMLImageElement,
+  x: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D,
+): Lines {
+  return (y, high) => {
+    x.drawImage(sheet, 0, -y);
+    return x.getImageData(0, 0, sheet.width, high).data;
+  };
+}
+
 /**
  * Pictures of 28 x 28 points, kept as lists of the lights that are on. Most of a picture is dark, and dark lights do
  * nothing: neither to a lamp nor to a dial.
@@ -8,23 +22,34 @@ export class Pictures {
     return this.from.length - 1;
   }
 
-  /** `px` holds four bytes a point, as a canvas gives them; the pictures lie on it in rows of `across`. */
-  static cut(px: ArrayLike<number>, width: number, count: number, across: number) {
+  /**
+   * The pictures lie on a sheet in rows of `across`, and the sheet is read one row at a time. All of it at once is 32 MB,
+   * and it was there three times: as a picture, as a canvas and as points. A phone may end the page for that.
+   */
+  static cut(lines: Lines, width: number, count: number, across: number) {
     const from = new Uint32Array(count + 1);
-    const which: number[] = [];
-    const bright: number[] = [];
+    // the handwriting has 224 lights a picture
+    let which = new Uint16Array(count * 230);
+    let bright = new Float32Array(count * 230);
+    let n = 0;
+    let px: ArrayLike<number> = [];
     for (let i = 0; i < count; i++) {
-      const x0 = (i % across) * 28;
-      const y0 = Math.floor(i / across) * 28;
-      for (let k = 0; k < 784; k++) {
-        const v = px[((y0 + Math.floor(k / 28)) * width + x0 + (k % 28)) * 4];
-        if (v < 12) continue;
-        which.push(k);
-        bright.push(v / 255);
+      const at = i % across;
+      if (!at) px = lines((i / across) * 28, 28);
+      if (n + 784 > which.length) {
+        const [w, b] = [which, bright];
+        (which = new Uint16Array(w.length * 1.25 + 784)).set(w);
+        (bright = new Float32Array(which.length)).set(b);
       }
-      from[i + 1] = which.length;
+      for (let k = 0; k < 784; k++) {
+        const v = px[(Math.floor(k / 28) * width + at * 28 + (k % 28)) * 4];
+        if (v < 12) continue;
+        which[n] = k;
+        bright[n++] = v / 255;
+      }
+      from[i + 1] = n;
     }
-    return new Pictures(from, Uint16Array.from(which), Float32Array.from(bright));
+    return new Pictures(from, which.slice(0, n), bright.slice(0, n));
   }
   lights(i: number): { which: Uint16Array; bright: Float32Array } {
     const [a, b] = [this.from[i], this.from[i + 1]];
