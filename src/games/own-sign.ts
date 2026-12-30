@@ -1,8 +1,9 @@
 /** Your own sign, on the table. The rules are in sign.ts. */
 import { FIRST } from '../net/lesson';
-import { SIGNED } from '../story/poses';
+import { type Part, SIGNED } from '../story/poses';
 import { type Game, story, ui } from '../story/story.svelte';
 import { AT } from '../story/table';
+import { type Aim, fitAll } from '../view/camera';
 import { LAMP, OWN } from '../view/scene';
 import { FEW, FIVE, Sign, YES } from './sign';
 import { back, keep, mark, play } from './state.svelte';
@@ -72,6 +73,14 @@ export class OwnSign implements Game {
     Object.assign(play.sign, { phase: 'draw', marks: [], taken: 0, hold: '', last: '', turns: 0, wait: 0, light: 0, verdict: '', tries: 0, inAt: 0 });
     this.wipe();
     story.dirty = true;
+    story.lookAgain();
+  }
+  /** Upright, the pad is small among all the rest: while the five are drawn, it has the screen to itself. Then one steps back and sees the lamp. */
+  view(w: number, h: number, part: Part): Aim | null {
+    if (w >= h || play.sign.phase !== 'draw') return null;
+    const [x, z, half] = story.padOf(AT.plate);
+    const r = half * 1.04;
+    return fitAll([[x - r, 0, z - r], [x + r, 0, z - r], [x - r, 0, z + r], [x + r, 0, z + r]], part, { el: 68, az: 0, fov: 34 }, w, h);
   }
   /** The pad is empty again. */
   private wipe() {
@@ -110,7 +119,10 @@ export class OwnSign implements Game {
       story.wear(image);
       story.heard('right');
       this.wipe();
-      if (s.marks.length === FIVE) s.phase = 'teach';
+      if (s.marks.length === FIVE) {
+        s.phase = 'teach';
+        story.lookAgain();
+      }
       return;
     }
     const yes = s.light > YES;

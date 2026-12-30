@@ -24,7 +24,7 @@
     const guess = game && chapter === AT.writer;
     if (w < h) {
       const k = w > 600 ? 1.22 : 1;
-      const [top, foot] = guess ? [h < 680 ? 222 : 246, 236] : [chapter < AT.plate ? 172 : gameAt(chapter) ? (w < 400 ? 220 : 212) : 190, chapter === AT.three ? 236 : chapter === AT.writer ? 176 : game ? 96 : 132];
+      const [top, foot] = guess ? [h < 680 ? 222 : 246, 236] : [chapter < AT.plate ? 172 : gameAt(chapter) ? (w < 400 ? 220 : 212) : 190, chapter === AT.three ? 236 : chapter === AT.writer ? 176 : game && chapter === AT.deep ? 96 : game && chapter === AT.plate ? 140 : 132];
       return [0.05, (top * k) / h, 0.95, 1 - (foot * k) / h];
     }
     const low = h < 560;
@@ -190,6 +190,11 @@
     e.preventDefault();
     if (!e.repeat) games.letters?.guess(code(l));
   }
+  /** A key that was clicked must not keep the focus: the space bar would press it again instead of being a space. */
+  function choose(e: MouseEvent, l: string) {
+    if (e.detail) (e.currentTarget as HTMLElement).blur();
+    games.letters?.guess(code(l));
+  }
   const page = $derived(play.letters.text);
   /** The page is longer than its place: then its first line fades. */
   let [high, room] = $state([0, 1]);
@@ -204,7 +209,7 @@
 
 {#key tries}<canvas bind:this={canvas} {@attach guard} aria-hidden="true"></canvas>{/key}
 
-<div class="shade" class:on={ui.live && ui.at >= AT.writer} class:full={ui.down} class:guess={play.on === 'letters'}></div>
+<div class="shade" class:on={ui.live && ui.at >= AT.writer} class:full={ui.down} class:guess={play.on === 'letters'} class:draw={play.on === 'sign' && play.sign.phase === 'draw'}></div>
 
 <svelte:window onkeydown={type} />
 <main class:deep={ui.at === AT.deep} class:plain={ui.at === AT.plain} class:play={play.on} class:guess={play.on === 'letters'}>
@@ -309,7 +314,7 @@
       <p class="sum tell" aria-live="polite">{round()}</p>
       <div class="letters" role="group" aria-label="Which letter comes next?">
         {#each ROWS as row}
-          <div>{#each row as l}<button class:space={l === ' '} class:answer={play.letters.phase === 'show' && play.letters.answer === l} class:yours={play.letters.phase === 'show' && play.letters.yours === l} class:its={play.letters.phase === 'show' && play.letters.its === l} aria-disabled={play.letters.phase !== 'ask'} aria-label={l === ' ' ? 'space' : l} onclick={() => games.letters?.guess(code(l))}>{l === ' ' ? 'space' : l}</button>{/each}</div>
+          <div>{#each row as l}<button class:space={l === ' '} class:answer={play.letters.phase === 'show' && play.letters.answer === l} class:yours={play.letters.phase === 'show' && play.letters.yours === l} class:its={play.letters.phase === 'show' && play.letters.its === l} aria-disabled={play.letters.phase !== 'ask'} aria-label={l === ' ' ? 'space' : l} onclick={(e) => choose(e, l)}>{l === ' ' ? 'space' : l}</button>{/each}</div>
         {/each}
       </div>
     {/if}

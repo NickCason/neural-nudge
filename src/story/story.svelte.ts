@@ -303,6 +303,15 @@ class Story {
     if (to) this.launch(aimAt(this.poses, this.s), to, () => {});
     this.wake();
   }
+  /** The game wants to look from somewhere else now, or from where the walk does. */
+  lookAgain() {
+    const walk = aimAt(this.poses, this.s);
+    this.launch(this.aim ?? walk, this.seen() ?? walk, () => (this.aim = this.seen()));
+  }
+  /** Where the walk has the pad at a stop. */
+  padOf(chapter: number): Pose['pad'] {
+    return this.poses[chapter].pad;
+  }
   /** It is over: everything back to where the walk was. */
   stop() {
     const { game } = this;

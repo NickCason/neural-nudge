@@ -35,6 +35,7 @@ export function rules(): string {
     if (!last) return 'Now teach it. Hold Yours, and look into the dials.';
     if (verdict && !hold) return verdict === 'yes' ? (taken > FEW ? 'Yes. But it says yes to much that is not yours. Show it more of the others.' : 'Yes, it takes this for your sign. Was it? If not, it needs more of the others.') : 'No, it does not take this for your sign. If it was, show it yours again.';
     if (knows && turns > 1) return 'It knows yours and leaves the others out. Draw it again, and then something else.';
+    if (last === 'yours' && turns > 6 && taken > FEW) return 'It cannot tell yours from what others write. A stranger sign is easier: nobody else has it.';
     if (last === 'yours') return lit < FIVE ? 'Each of your five turns the dials a little.' : `There it is, in the dials. But ${taken} of 100 others light the lamp too. Hold Others.`;
     if (lit === FIVE && taken <= FEW) return 'Let go in time: with nothing but others before its eyes, it forgets yours.';
     if (lit < FIVE) return 'Too much of the others: it forgets yours. It becomes what it is shown. Hold Yours.';
