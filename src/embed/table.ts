@@ -16,7 +16,7 @@ import { Reader } from '../story/reader';
 import type { Heard } from '../story/sound';
 import { AT, DIALS, FRONT } from '../story/table';
 import { cameraOf } from '../view/camera';
-import type { Turn } from '../view/gl';
+import type { Tidy, Turn } from '../view/gl';
 import { LAMP, Scene } from '../view/scene';
 
 export { Ears } from '../story/sound';
@@ -28,6 +28,12 @@ export interface TableOptions {
   dial?: number;
   /** Awaited before every step that may hold up the page (the signs, each program, the first try): the host lets the next one come when nobody moves. Without it they come by themselves, with pauses. */
   turn?: Turn;
+  /**
+   * Whatever the table does on the card between two pictures of yours is run through this, and you put your own context right
+   * afterwards, as after `draw` (three.js: `renderer.resetState()`). Then the card is asked nothing. Without it the table reads
+   * some thirty settings and puts them back, and in Safari the first of these questions waits for everything the card has to do.
+   */
+  tidy?: Tidy;
 }
 type Matrix = ArrayLike<number>;
 
@@ -104,7 +110,8 @@ export class NeuralTable {
     const school = new School(() => new Teacher());
     const pictures = await school.pictures(`${base}digits.webp`);
     await o.turn?.();
-    const scene = new Scene(gl, 0, o.turn);
+    const make = () => new Scene(gl, 0, o.turn, o.tidy);
+    const scene = o.tidy ? o.tidy(make) : make();
     await scene.built; // whoever used a program before it is built would hold up the whole room
     await o.turn?.();
     const table = new NeuralTable(scene, school, pictures, o.dial ?? 0.0016);

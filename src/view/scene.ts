@@ -3,7 +3,7 @@
  * lamp is, and where. One unit is one dial of the first network.
  */
 import type { Camera } from './camera';
-import { buildGently, builtAll, context, drop, forget, FULL, keep, KINDS, program, texture, type Program, type Tex, type Turn } from './gl';
+import { buildGently, builtAll, context, drop, forget, FULL, keep, KINDS, plain, program, texture, type Program, type Tex, type Tidy, type Turn } from './gl';
 import { Plain, type PlainFacts, type PlainLook } from './plain';
 import { Pulse } from './pulse';
 import * as S from './shaders';
@@ -112,14 +112,16 @@ export class Scene {
   private pulse: Pulse;
 
   /** On a canvas of its own (`first`: which kind of card to ask for first), or as a guest, with somebody else's context. */
-  constructor(on: HTMLCanvasElement | WebGL2RenderingContext, first = 0, turn?: Turn) {
+  constructor(on: HTMLCanvasElement | WebGL2RenderingContext, first = 0, turn?: Turn, tidy?: Tidy) {
     const guest = 'canvas' in on;
     let gl: WebGL2RenderingContext | null = 'canvas' in on ? on : null;
     if (!('canvas' in on)) for (let i = 0; i < KINDS.length && !gl; i++) gl = context(on, KINDS[(first + i) % KINDS.length]);
     if (!gl) throw new Error('no WebGL2');
     this.gl = gl;
     if (guest) gl.getExtension('EXT_color_buffer_float') ?? gl.getExtension('EXT_color_buffer_half_float');
-    const back = guest ? keep(gl) : () => {};
+    // (a host who tidies up has the making of this scene in his own hands: embed/table.ts, set)
+    const back = guest && !tidy ? keep(gl) : () => {};
+    if (guest) plain(gl);
     const todo: (() => Program)[] = [];
     const make = (n: string, v: string, f: string) => {
       const go = () => (this.p[n] = program(gl, v, f, n));
@@ -137,7 +139,7 @@ export class Scene {
     this.signTex = this.signs();
     this.pulse = new Pulse(gl);
     back();
-    this.build = () => (guest ? buildGently(gl, todo, turn) : builtAll(Object.values(this.p)));
+    this.build = () => (guest ? buildGently(gl, todo, turn, tidy) : builtAll(Object.values(this.p)));
   }
   private build: () => Promise<void>;
   private building: Promise<void> | null = null;

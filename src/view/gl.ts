@@ -121,6 +121,36 @@ export type Turn = (() => Promise<unknown>) & {
 };
 export const pause = (ms = 0) => new Promise<void>((r) => setTimeout(r, ms));
 
+/** What a host does with a step of ours that comes between two pictures of his: he runs it, and puts his own context right afterwards (three.js: `renderer.resetState()`). */
+export type Tidy = <T>(step: () => T) => T;
+
+const CUTS = ['BLEND', 'DEPTH_TEST', 'CULL_FACE', 'SCISSOR_TEST', 'STENCIL_TEST', 'POLYGON_OFFSET_FILL', 'SAMPLE_ALPHA_TO_COVERAGE'] as const;
+/** As our steps want to find a context: nothing is cut off, and no buffer of the host's lies where a picture is handed over. */
+export function plain(gl: WebGL2RenderingContext) {
+  for (const k of CUTS) gl.disable(gl[k]);
+  gl.bindBuffer(gl.PIXEL_UNPACK_BUFFER, null);
+  gl.pixelStorei(gl.UNPACK_ROW_LENGTH, 0);
+}
+
+/**
+ * Runs a step of ours between two pictures of a host, and leaves no trace of it. A host who tidies up himself is asked nothing.
+ * Otherwise some thirty settings are read and put back, and in Safari the first of these questions stands still, with the whole
+ * page, until the card is through with everything it has been given.
+ */
+export function politely<T>(gl: WebGL2RenderingContext, step: () => T, tidy?: Tidy): T {
+  if (tidy)
+    return tidy(() => {
+      plain(gl);
+      return step();
+    });
+  const back = keep(gl);
+  try {
+    return step();
+  } finally {
+    back();
+  }
+}
+
 /** Remembers how a host has left its context, and gives back a function that puts it all back: he goes on drawing between two steps of ours. */
 export function keep(gl: WebGL2RenderingContext): () => void {
   const g = (k: number) => gl.getParameter(k);
@@ -137,10 +167,8 @@ export function keep(gl: WebGL2RenderingContext): () => void {
   const mask = g(gl.COLOR_WRITEMASK) as boolean[];
   const depth = g(gl.DEPTH_WRITEMASK) as boolean;
   const store = [gl.UNPACK_ALIGNMENT, gl.UNPACK_FLIP_Y_WEBGL, gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.UNPACK_ROW_LENGTH].map((k) => [k, g(k)] as [number, number]);
-  const caps = [gl.BLEND, gl.DEPTH_TEST, gl.CULL_FACE, gl.SCISSOR_TEST, gl.STENCIL_TEST, gl.POLYGON_OFFSET_FILL, gl.SAMPLE_ALPHA_TO_COVERAGE].map((k) => [k, gl.isEnabled(k)] as [number, boolean]);
-  for (const [k] of caps) gl.disable(k);
-  gl.bindBuffer(gl.PIXEL_UNPACK_BUFFER, null);
-  gl.pixelStorei(gl.UNPACK_ROW_LENGTH, 0);
+  const caps = CUTS.map((k) => [gl[k], gl.isEnabled(gl[k])] as [number, boolean]);
+  plain(gl);
   return () => {
     for (let i = 0; i < 16; i++) {
       gl.activeTexture(gl.TEXTURE0 + i);
@@ -170,14 +198,12 @@ export function keep(gl: WebGL2RenderingContext): () => void {
  * with a pause before it and after it. A host who gives a `turn` decides himself when the next heavy step may come:
  * it is awaited before each of them, and then the program is compiled, linked and used for the first time in one go.
  */
-export async function buildGently(gl: WebGL2RenderingContext, todo: (() => Program)[], turn?: Turn): Promise<void> {
+export async function buildGently(gl: WebGL2RenderingContext, todo: (() => Program)[], turn?: Turn, tidy?: Tidy): Promise<void> {
   if (turn?.build) return void (await turn.build(todo));
   if (turn) {
     for (const f of todo) {
       await turn();
-      const back = keep(gl);
-      f().use();
-      back();
+      politely(gl, () => f().use(), tidy);
     }
     return;
   }
