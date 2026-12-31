@@ -73,7 +73,7 @@ npm run build        # type check and build to dist/
 
 Against a running build: `node tools/e2e.cjs <address> chromium|firefox|webkit wide|phone` goes through everything the way a
 visitor would, `tools/games.cjs` plays the games, `tools/axe.cjs` checks the accessibility rules, `tools/contrast.mjs` measures every word against the picture
-behind it, `tools/offline.cjs` pulls the plug.
+behind it, `tools/offline.cjs` pulls the plug. `node tools/comeback.cjs <folder of the version before> <folder of the new one>` comes back just after a new version went out.
 
 ## Sources
 

@@ -1,3 +1,5 @@
+/* The letters of the first words (tools/first.py) stand in the page itself: these words have their right shape and their right lines before the file with all the letters is here. */
+@font-face { font-family: First; font-weight: 300 420; src: url('./first.woff2?inline') format('woff2'); }
 :root {
   --ink: #f1eadd;
   --dim: #bdb4a5;
@@ -36,6 +38,7 @@ main button { pointer-events: auto; }
 
 h1 { margin: 0; font-weight: 420; font-size: clamp(17px, 1.15vw, 26px); color: var(--dim); line-height: 1.05; }
 h1 b { display: block; font-weight: 300; font-size: clamp(46px, 4.5vw, 112px); letter-spacing: -0.035em; color: var(--ink); font-variant-numeric: tabular-nums; margin-left: -0.04em; white-space: nowrap; }
+.say h1, .say .line { font-family: 'Recursive Variable', 'Recursive', First, system-ui, sans-serif; }
 .line { margin: 1.1em 0 0; font-size: clamp(18px, 1.22vw, 30px); line-height: 1.4; text-wrap: pretty; max-width: 25em; }
 .score { margin: 0.65em 0 0; min-height: 1.42em; color: var(--dim); font-size: clamp(16px, 1.05vw, 25px); font-variant-numeric: tabular-nums; }
 .score b { font-weight: 560; color: var(--ink); }

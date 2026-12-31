@@ -34,7 +34,8 @@ export default defineConfig({
             registerType: 'autoUpdate',
             injectRegister: 'inline', // as a file of its own it stood in the head, and nothing was painted before it had come
             includeAssets: ['icon.svg'],
-            workbox: { globPatterns: ['**/*.{js,css,html,svg,png,webp,woff2,txt}'], globIgnores: ['**/og.*', '**/*512*', '**/*vietnamese*'], maximumFileSizeToCacheInBytes: 4e6, navigateFallback: 'index.html', cleanupOutdatedCaches: true },
+            // skipWaiting, clientsClaim: a new version takes over at once. The plugin sees to these two by itself only as long as it also chooses how the worker is registered.
+            workbox: { skipWaiting: true, clientsClaim: true, globPatterns: ['**/*.{js,css,html,svg,png,webp,woff2,txt}'], globIgnores: ['**/og.*', '**/*512*', '**/*vietnamese*'], maximumFileSizeToCacheInBytes: 4e6, navigateFallback: 'index.html', cleanupOutdatedCaches: true },
             manifest: {
               name: 'NeuralNudge',
               lang: 'en',
