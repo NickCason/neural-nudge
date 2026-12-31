@@ -1,6 +1,23 @@
 import { svelte } from '@sveltejs/vite-plugin-svelte';
+import type { Plugin } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
 import { defineConfig } from 'vitest/config';
+
+/** The styles stand in the page itself. Whoever opened it for the first time looked at a white sheet until a second file had come; now the black ground is there with the first bytes. */
+const stylesInside = (): Plugin => ({
+  name: 'styles-inside',
+  apply: 'build',
+  transformIndexHtml: {
+    order: 'post',
+    handler: (html, { bundle = {} }) =>
+      html.replace(/<link rel="stylesheet"[^>]*href="\.\/(assets\/[^"]+\.css)"[^>]*>/g, (link, file: string) => {
+        const sheet = bundle[file];
+        if (sheet?.type !== 'asset') return link;
+        delete bundle[file];
+        return `<style>${String(sheet.source).trim().replaceAll('url(./', 'url(./assets/')}</style>`;
+      }),
+  },
+});
 
 // Relative base so the same build works at user.github.io/<repo>/ and on a custom domain.
 export default defineConfig({
@@ -8,12 +25,14 @@ export default defineConfig({
   build: { target: 'es2022' },
   plugins: [
     svelte(),
+    stylesInside(),
     // A private preview must not leave a service worker behind: PREVIEW=1 builds without one.
     ...(process.env.PREVIEW
       ? []
       : [
           VitePWA({
             registerType: 'autoUpdate',
+            injectRegister: 'inline', // as a file of its own it stood in the head, and nothing was painted before it had come
             includeAssets: ['icon.svg'],
             workbox: { globPatterns: ['**/*.{js,css,html,svg,png,webp,woff2,txt}'], globIgnores: ['**/og.*', '**/*512*', '**/*vietnamese*'], maximumFileSizeToCacheInBytes: 4e6, navigateFallback: 'index.html', cleanupOutdatedCaches: true },
             manifest: {
