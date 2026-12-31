@@ -221,7 +221,11 @@ class Story {
     ui.live = true;
     ui.failed = false;
     this.wake();
+    if (this.early) this.go(this.early);
+    this.early = 0;
   }
+  /** Where somebody wanted to go before the scene was there. */
+  private early = 0;
   private badge: HTMLCanvasElement | null = null;
   /** A sign of the visitor's own, 128 x 128, white on black: a lamp bears it that asks for number OWN. */
   wear(sign: HTMLCanvasElement) {
@@ -331,6 +335,10 @@ class Story {
 
   go(chapter: number) {
     const to = clamp(chapter, 0, CHAPTERS - 1);
+    if (!this.poses.length) {
+      this.early = to;
+      return;
+    }
     this.stop();
     if (this.place || this.flight) {
       // first up from the plain, then on
