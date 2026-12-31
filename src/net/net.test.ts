@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { dice, lamp, Net } from './net';
-import { fit, lightsOf } from './pictures';
+import { fit, lightsOf, Pictures } from './pictures';
 
 const near = (a: number, b: number, by = 1e-5) => expect(Math.abs(a - b)).toBeLessThan(by);
 
@@ -110,4 +110,31 @@ describe('a drawing', () => {
     expect([Math.min(...xs), Math.max(...xs)]).toEqual([8, 19]);
   });
   it('of nothing is dark', () => expect(lightsOf(fit(new Float32Array(100), 10, 10)).which).toEqual([]));
+});
+
+describe('the handwriting', () => {
+  // two rows of three pictures and one more, as they lie on the sheet: every point any shade there is, half of them dark
+  const [across, count, width] = [3, 7, 3 * 28];
+  const r = dice(11);
+  const sheet = Uint8Array.from({ length: width * 3 * 28 * 4 }, () => (r() < 0.5 ? 0 : Math.floor(r() * 256)));
+  const kept = Pictures.cut((y, high) => sheet.subarray(y * width * 4, (y + high) * width * 4), width, count, across);
+  const shade = (i: number, k: number) => sheet[((Math.floor(i / across) * 28 + Math.floor(k / 28)) * width + (i % across) * 28 + (k % 28)) * 4];
+
+  it('comes back light for light, as bright as it was', () => {
+    let seen = 0;
+    for (let i = 0; i < count; i++) {
+      const on = Array.from({ length: 784 }, (_, k) => k).filter((k) => shade(i, k) >= 12);
+      const { which, bright } = kept.lights(i);
+      expect([...which]).toEqual(on);
+      expect([...bright]).toEqual(on.map((k) => Math.fround(shade(i, k) / 255)));
+      seen += on.length;
+    }
+    expect(seen).toBeGreaterThan(2000); // or nothing has been compared
+    expect(kept.light.length).toBe(seen);
+    expect(kept.count).toBe(count);
+  });
+  it('comes back as a whole picture too', () => {
+    const p = kept.points(5);
+    for (let k = 0; k < 784; k++) expect(p[k]).toBe(shade(5, k) >= 12 ? Math.fround(shade(5, k) / 255) : 0);
+  });
 });

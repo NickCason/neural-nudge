@@ -6,7 +6,7 @@ import { Pictures, through } from './pictures';
 
 export type Order =
   | { do: 'fetch'; url: string }
-  | { do: 'pictures'; from: Uint32Array; which: Uint16Array; bright: Float32Array }
+  | { do: 'pictures'; from: Uint32Array; where: Uint8Array; light: Uint8Array }
   | { do: 'book'; letters: Uint8Array }
   | { do: 'teach'; job: number; kind: Kind; sizes: number[]; dials: Float32Array[]; n: number; rate: number; top: number }
   | { do: 'stop' }
@@ -20,7 +20,7 @@ export interface News {
 }
 /** The handwriting, unpacked; null if this browser cannot do that here. */
 export interface Unpacked {
-  pictures: { from: Uint32Array; which: Uint16Array; bright: Float32Array } | null;
+  pictures: { from: Uint32Array; where: Uint8Array; light: Uint8Array } | null;
 }
 
 let pictures: Pictures | null = null;
@@ -72,17 +72,17 @@ async function unpack(url: string) {
     pictures = Pictures.cut(through(b, x), b.width, LEARN + TEST + LETTERS, ACROSS);
     b.close();
     // some browsers hand over an empty picture without a word
-    if (pictures.which.length > 200_000) answer = { pictures: { from: pictures.from.slice(), which: pictures.which.slice(), bright: pictures.bright.slice() } };
+    if (pictures.light.length > 200_000) answer = { pictures: { from: pictures.from.slice(), where: pictures.where.slice(), light: pictures.light.slice() } };
   } catch {
     // then the page does it itself
   }
   const p = answer.pictures;
-  (self as unknown as Worker).postMessage(answer, p ? [p.from.buffer, p.which.buffer, p.bright.buffer] : []);
+  (self as unknown as Worker).postMessage(answer, p ? [p.from.buffer, p.where.buffer, p.light.buffer] : []);
 }
 self.onmessage = (e: MessageEvent<Order>) => {
   const m = e.data;
   if (m.do === 'fetch') void unpack(m.url);
-  if (m.do === 'pictures') pictures = new Pictures(m.from, m.which, m.bright);
+  if (m.do === 'pictures') pictures = new Pictures(m.from, m.where, m.light);
   if (m.do === 'book') book = new Book(m.letters);
   if (m.do === 'back') spare = m.dials;
   if (m.do === 'teach') {

@@ -42,7 +42,7 @@ export class School {
         this.unpacked = r;
         this.send({ do: 'fetch', url: new URL(url, document.baseURI).href });
       });
-      if (pictures) return new Pictures(pictures.from, pictures.which, pictures.bright);
+      if (pictures) return new Pictures(pictures.from, pictures.where, pictures.light);
     }
     const img = new Image();
     img.src = url;
@@ -52,7 +52,7 @@ export class School {
     const x = c.getContext('2d', { willReadFrequently: true })!;
     const p = Pictures.cut(through(img, x), c.width, LEARN + TEST + LETTERS, ACROSS);
     img.src = ''; // unpacked it is 32 MB, and a phone wants them back
-    this.send({ do: 'pictures', from: p.from, which: p.which, bright: p.bright });
+    this.send({ do: 'pictures', from: p.from, where: p.where, light: p.light });
     return p;
   }
   send(m: Order, move: Transferable[] = []) {

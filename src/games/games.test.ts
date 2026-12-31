@@ -177,12 +177,10 @@ describe('your own sign', () => {
   const crowd = (() => {
     const r = dice(5);
     const some = Array.from({ length: 400 }, () => drawing([Array.from({ length: 3 + Math.floor(r() * 4) }, () => [r() * 1.6 - 0.8, r() * 1.6 - 0.8] as Spot)], r));
-    const [from, which, bright] = [[0], [] as number[], [] as number[]];
-    for (const p of some) {
-      p.forEach((v, i) => v > 0.04 && (which.push(i), bright.push(v)));
-      from.push(which.length);
-    }
-    const all = new Pictures(Uint32Array.from(from), Uint16Array.from(which), Float32Array.from(bright));
+    // side by side on a sheet of one row, as the handwriting lies
+    const sheet = new Uint8Array(400 * 28 * 28 * 4);
+    some.forEach((p, i) => p.forEach((v, k) => (sheet[(Math.floor(k / 28) * 400 * 28 + i * 28 + (k % 28)) * 4] = Math.round(v * 255))));
+    const all = Pictures.cut(() => sheet, 400 * 28, 400, 400);
     return { lights: (i: number) => all.lights(i % 400) } as Pictures;
   })();
   const five = (shape: Spot[][], seed: number) => {

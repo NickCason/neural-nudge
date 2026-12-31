@@ -12,12 +12,19 @@ export function through(
   };
 }
 
+/** One bit for each of the 784 points. */
+const MAP = 784 / 8;
+
 /**
- * Pictures of 28 x 28 points, kept as lists of the lights that are on. Most of a picture is dark, and dark lights do
- * nothing: neither to a lamp nor to a dial.
+ * Pictures of 28 x 28 points, kept as what is lit in them: a map of each, and one byte for every light that is on, in the
+ * same order. Most of a picture is dark, and dark lights do nothing: neither to a lamp nor to a dial. (As lists of whole
+ * numbers it was 13 MB, once in the page and once with the teacher; so it is 3.)
  */
 export class Pictures {
-  constructor(readonly from: Uint32Array, readonly which: Uint16Array, readonly bright: Float32Array) {}
+  /** The lights of the picture that was asked for last. */
+  private readonly which = new Uint16Array(784);
+  private readonly bright = new Float32Array(784);
+  constructor(readonly from: Uint32Array, readonly where: Uint8Array, readonly light: Uint8Array) {}
   get count() {
     return this.from.length - 1;
   }
@@ -28,32 +35,40 @@ export class Pictures {
    */
   static cut(lines: Lines, width: number, count: number, across: number) {
     const from = new Uint32Array(count + 1);
+    const where = new Uint8Array(count * MAP);
     // the handwriting has 224 lights a picture
-    let which = new Uint16Array(count * 230);
-    let bright = new Float32Array(count * 230);
+    let light = new Uint8Array(count * 230);
     let n = 0;
     let px: ArrayLike<number> = [];
     for (let i = 0; i < count; i++) {
       const at = i % across;
       if (!at) px = lines((i / across) * 28, 28);
-      if (n + 784 > which.length) {
-        const [w, b] = [which, bright];
-        (which = new Uint16Array(w.length * 1.25 + 784)).set(w);
-        (bright = new Float32Array(which.length)).set(b);
+      if (n + 784 > light.length) {
+        const was = light;
+        (light = new Uint8Array(was.length * 1.25 + 784)).set(was);
       }
       for (let k = 0; k < 784; k++) {
         const v = px[(Math.floor(k / 28) * width + at * 28 + (k % 28)) * 4];
         if (v < 12) continue;
-        which[n] = k;
-        bright[n++] = v / 255;
+        where[i * MAP + (k >> 3)] |= 1 << (k & 7);
+        light[n++] = v;
       }
       from[i + 1] = n;
     }
-    return new Pictures(from, which.slice(0, n), bright.slice(0, n));
+    return new Pictures(from, where, light.slice(0, n));
   }
+  /** Which lights are on in a picture, and how bright, 0 to 1. The lists hold until the next picture is asked for. */
   lights(i: number): { which: Uint16Array; bright: Float32Array } {
-    const [a, b] = [this.from[i], this.from[i + 1]];
-    return { which: this.which.subarray(a, b), bright: this.bright.subarray(a, b) };
+    const { where, light, which, bright } = this;
+    const at = this.from[i];
+    let n = 0;
+    for (let b = 0; b < MAP; b++)
+      for (let bits = where[i * MAP + b]; bits; bits &= bits - 1) {
+        which[n] = b * 8 + 31 - Math.clz32(bits & -bits);
+        bright[n] = light[at + n] / 255;
+        n++;
+      }
+    return { which: which.subarray(0, n), bright: bright.subarray(0, n) };
   }
   /** The whole picture, dark points and all. */
   points(i: number, out = new Float32Array(784)): Float32Array {
